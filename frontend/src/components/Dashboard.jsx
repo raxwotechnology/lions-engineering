@@ -3,7 +3,7 @@ import {
   TrendingUp, Wallet, ArrowDown,
   BarChart, RefreshCw, CheckCircle, Clock, Users,
   ShieldCheck, FileText, CreditCard, Bell, ChevronRight,
-  Package, Wrench, FileBarChart, Calendar, Search
+  Package, Wrench, FileBarChart, Calendar, Search, ChevronDown, ChevronUp
 } from 'lucide-react';
 import { bookingAPI, salaryAPI, paymentAPI, invoiceAPI, toolAPI, expenseAPI, extraIncomeAPI } from '../services/api';
 import Modal from './Modal';
@@ -147,7 +147,7 @@ const Dashboard = ({ role = 'User', name = 'Guest', setActiveTab, onOpenInvoices
   const [viewModalOpen, setViewModalOpen] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState(null);
   const [viewType, setViewType] = useState('hire');
-  const [alertsModalOpen, setAlertsModalOpen] = useState(false);
+  const [alertsExpanded, setAlertsExpanded] = useState(false);
   const [alertFilter, setAlertFilter] = useState('all'); // 'all' | 'overdue' | 'dueSoon' | 'maintenance'
   const [alertSearch, setAlertSearch] = useState('');
 
@@ -316,7 +316,6 @@ const Dashboard = ({ role = 'User', name = 'Guest', setActiveTab, onOpenInvoices
   }, [allReminders, alertFilter, alertSearch]);
 
   const handleAlertClick = (r) => {
-    setAlertsModalOpen(false);
     if (r.targetTab === 'invoices' && onOpenInvoices) {
       onOpenInvoices({ tab: 'Invoices', search: r.invoiceSearch || '' });
     } else if (r.targetTab && setActiveTab) {
@@ -408,60 +407,96 @@ const Dashboard = ({ role = 'User', name = 'Guest', setActiveTab, onOpenInvoices
       </div>
 
       {isAdmin && hasAnyReminders && (
-        <div className="critical-alerts-section">
-          <div className="critical-alerts-header">
-            <h3 className="critical-alerts-title">
+        <div className={`critical-alerts-section ${alertsExpanded ? 'is-expanded' : ''}`}>
+          <button
+            type="button"
+            className="critical-alerts-header critical-alerts-toggle"
+            onClick={() => setAlertsExpanded((prev) => !prev)}
+            aria-expanded={alertsExpanded}
+          >
+            <span className="critical-alerts-title">
               <Bell size={20} className="pulse-icon" />
-              Maintenance &amp; Warranty Alerts
-            </h3>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <span>Maintenance &amp; Warranty Alerts</span>
+            </span>
+            <span className="critical-alerts-right">
+              {alertCounts.overdue > 0 && (
+                <span className="alerts-mini-chip is-danger">{alertCounts.overdue} Overdue</span>
+              )}
+              {alertCounts.dueSoon > 0 && (
+                <span className="alerts-mini-chip is-warn">{alertCounts.dueSoon} Due Soon</span>
+              )}
               <span className="pending-actions-badge">
                 {allReminders.length} Alert{allReminders.length === 1 ? '' : 's'}
               </span>
+              <span className="alerts-chevron-pill">
+                {alertsExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              </span>
+            </span>
+          </button>
+
+          {alertsExpanded && (
+            <div className="alerts-dropdown-panel">
               {allReminders.length > 2 && (
-                <button
-                  type="button"
-                  className="alerts-view-all-btn"
-                  onClick={() => {
-                    setAlertFilter('all');
-                    setAlertSearch('');
-                    setAlertsModalOpen(true);
-                  }}
-                >
-                  View All ({allReminders.length})
-                </button>
+                <div className="alerts-dropdown-toolbar">
+                  <div className="tab-switcher" style={{ margin: 0 }}>
+                    <button
+                      type="button"
+                      className={alertFilter === 'all' ? 'active-tab' : ''}
+                      onClick={() => setAlertFilter('all')}
+                    >
+                      All ({allReminders.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={alertFilter === 'overdue' ? 'active-tab' : ''}
+                      onClick={() => setAlertFilter('overdue')}
+                    >
+                      Overdue ({alertCounts.overdue})
+                    </button>
+                    <button
+                      type="button"
+                      className={alertFilter === 'dueSoon' ? 'active-tab' : ''}
+                      onClick={() => setAlertFilter('dueSoon')}
+                    >
+                      Due Soon ({alertCounts.dueSoon})
+                    </button>
+                    <button
+                      type="button"
+                      className={alertFilter === 'maintenance' ? 'active-tab' : ''}
+                      onClick={() => setAlertFilter('maintenance')}
+                    >
+                      Service / Lease ({alertCounts.maintenance})
+                    </button>
+                  </div>
+
+                  <div className="search-box-unified" style={{ minWidth: '180px', maxWidth: '280px' }}>
+                    <Search size={16} className="search-icon" />
+                    <input
+                      type="text"
+                      placeholder="Search customer or tool..."
+                      value={alertSearch}
+                      onChange={(e) => setAlertSearch(e.target.value)}
+                    />
+                  </div>
+                </div>
               )}
+
+              <div className="reminders-grid alerts-dropdown-grid">
+                {filteredModalReminders.length === 0 ? (
+                  <p style={{ textAlign: 'center', color: 'var(--text-dim)', padding: '18px 0', margin: 0, fontSize: '0.86rem', gridColumn: '1 / -1' }}>
+                    No matching alerts found.
+                  </p>
+                ) : (
+                  filteredModalReminders.map((r, i) => (
+                    <ReminderCard
+                      key={`alert-${i}`}
+                      r={r}
+                      onClick={() => handleAlertClick(r)}
+                    />
+                  ))
+                )}
+              </div>
             </div>
-          </div>
-          <div className="reminders-grid">
-            {allReminders.slice(0, 2).map((r, i) => (
-              <ReminderCard
-                key={i}
-                r={r}
-                onClick={() => handleAlertClick(r)}
-              />
-            ))}
-          </div>
-          {allReminders.length > 2 && (
-            <button
-              type="button"
-              className="alerts-more-bar"
-              onClick={() => {
-                setAlertFilter('all');
-                setAlertSearch('');
-                setAlertsModalOpen(true);
-              }}
-            >
-              <span>
-                +{allReminders.length - 2} more alerts
-                {alertCounts.overdue > 0 ? ` · ${alertCounts.overdue} Overdue` : ''}
-                {alertCounts.dueSoon > 0 ? ` · ${alertCounts.dueSoon} Return Due` : ''}
-                {alertCounts.maintenance > 0 ? ` · ${alertCounts.maintenance} Service/Lease` : ''}
-              </span>
-              <span className="alerts-more-link">
-                See All <ChevronRight size={15} />
-              </span>
-            </button>
           )}
         </div>
       )}
@@ -599,73 +634,6 @@ const Dashboard = ({ role = 'User', name = 'Guest', setActiveTab, onOpenInvoices
 
       <Modal isOpen={viewModalOpen} onClose={() => setViewModalOpen(false)} title="Record Details">
         <RecordDetails data={selectedRecord} type={viewType} />
-      </Modal>
-
-      <Modal
-        isOpen={alertsModalOpen}
-        onClose={() => setAlertsModalOpen(false)}
-        title={`All Alerts & Reminders (${allReminders.length})`}
-      >
-        <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <div className="alerts-modal-controls">
-            <div className="tab-switcher" style={{ margin: 0 }}>
-              <button
-                type="button"
-                className={alertFilter === 'all' ? 'active-tab' : ''}
-                onClick={() => setAlertFilter('all')}
-              >
-                All ({allReminders.length})
-              </button>
-              <button
-                type="button"
-                className={alertFilter === 'overdue' ? 'active-tab' : ''}
-                onClick={() => setAlertFilter('overdue')}
-              >
-                Overdue ({alertCounts.overdue})
-              </button>
-              <button
-                type="button"
-                className={alertFilter === 'dueSoon' ? 'active-tab' : ''}
-                onClick={() => setAlertFilter('dueSoon')}
-              >
-                Due Soon ({alertCounts.dueSoon})
-              </button>
-              <button
-                type="button"
-                className={alertFilter === 'maintenance' ? 'active-tab' : ''}
-                onClick={() => setAlertFilter('maintenance')}
-              >
-                Service / Lease ({alertCounts.maintenance})
-              </button>
-            </div>
-
-            <div className="search-box-unified" style={{ minWidth: '180px' }}>
-              <Search size={16} className="search-icon" />
-              <input
-                type="text"
-                placeholder="Search customer or tool..."
-                value={alertSearch}
-                onChange={(e) => setAlertSearch(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="alerts-modal-list">
-            {filteredModalReminders.length === 0 ? (
-              <p style={{ textAlign: 'center', color: 'var(--text-dim)', padding: '24px 0', margin: 0, fontSize: '0.86rem' }}>
-                No matching alerts found.
-              </p>
-            ) : (
-              filteredModalReminders.map((r, i) => (
-                <ReminderCard
-                  key={`modal-alert-${i}`}
-                  r={r}
-                  onClick={() => handleAlertClick(r)}
-                />
-              ))
-            )}
-          </div>
-        </div>
       </Modal>
     </div>
   );
