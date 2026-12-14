@@ -8,6 +8,7 @@ import {
 import { bookingAPI, salaryAPI, paymentAPI, invoiceAPI, toolAPI, expenseAPI, extraIncomeAPI } from '../services/api';
 import Modal from './Modal';
 import RecordDetails from './RecordDetails';
+import { getOverdueBookings } from '../utils/overdueAlerts';
 import './Dashboard.css';
 
 const pulseStyle = `
@@ -45,7 +46,7 @@ const isExpiringSoon = (date, daysThreshold = 7) => {
 };
 
 /* ── Reminder Card ── */
-const ReminderCard = ({ r }) => {
+const ReminderCard = ({ r, onClick }) => {
   const isToday = r.daysLeft <= 0;
   const isTomorrow = r.daysLeft === 1;
 
@@ -67,16 +68,26 @@ const ReminderCard = ({ r }) => {
   };
   let badgeText = `${r.daysLeft}d`;
 
-  if (isToday) {
+  if (r.daysLeft < 0) {
     badgeStyle = { background: '#EF4444', color: '#fff', border: 'none' };
-    badgeText = 'DUE';
+    badgeText = `${Math.abs(r.daysLeft)}d OVERDUE`;
+  } else if (isToday) {
+    badgeStyle = { background: '#EF4444', color: '#fff', border: 'none' };
+    badgeText = 'DUE TODAY';
   } else if (isTomorrow) {
     badgeStyle = { background: '#F59E0B', color: '#fff', border: 'none' };
     badgeText = 'TOMORROW';
   }
 
   return (
-    <div className="reminder-card" style={{ borderLeftColor: urgencyColor }}>
+    <div
+      className={`reminder-card ${onClick ? 'clickable' : ''}`}
+      style={{ borderLeftColor: urgencyColor, cursor: onClick ? 'pointer' : 'default' }}
+      onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') onClick(); } : undefined}
+    >
       <div className="reminder-icon" style={{ color: iconColor }}>
         <r.icon size={22} strokeWidth={2.5} />
       </div>
@@ -110,7 +121,7 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const currentYear = new Date().getFullYear();
 const YEARS = Array.from({ length: 5 }, (_, i) => currentYear - i);
 
-const Dashboard = ({ role = 'User', name = 'Guest', setActiveTab }) => {
+const Dashboard = ({ role = 'User', name = 'Guest', setActiveTab, onOpenInvoices }) => {
   const currentRole = (role || '').toLowerCase();
   const isAdmin = currentRole === 'admin' || currentRole === 'manager';
   const isEmployee = currentRole === 'employee';
@@ -208,28 +219,48 @@ const Dashboard = ({ role = 'User', name = 'Guest', setActiveTab }) => {
 
     data.tools.forEach(t => {
       if (isExpiringSoon(t.warrantyExpirationDate)) {
-        groups.warranty.push({ tool: t.number, type: 'Warranty', date: t.warrantyExpirationDate, icon: ShieldCheck, daysLeft: getDaysLeft(t.warrantyExpirationDate) });
+        groups.warranty.push({ tool: t.number, type: 'Warranty', date: t.warrantyExpirationDate, icon: ShieldCheck, daysLeft: getDaysLeft(t.warrantyExpirationDate), targetTab: 'compliance' });
       }
       if (isExpiringSoon(t.nextServiceDate)) {
-        groups.service.push({ tool: t.number, type: 'Next Service', date: t.nextServiceDate, icon: Wrench, daysLeft: getDaysLeft(t.nextServiceDate) });
+        groups.service.push({ tool: t.number, type: 'Next Service', date: t.nextServiceDate, icon: Wrench, daysLeft: getDaysLeft(t.nextServiceDate), targetTab: 'compliance' });
       }
       if (t.hasLeasing && t.leaseDueDate) {
         const nextDue = new Date(today.getFullYear(), today.getMonth(), t.leaseDueDate);
         if (isExpiringSoon(nextDue)) {
-          groups.leasing.push({ tool: t.number, type: 'Lease Due', date: nextDue, icon: CreditCard, amount: t.monthlyPremium, daysLeft: getDaysLeft(nextDue) });
+          groups.leasing.push({ tool: t.number, type: 'Lease Due', date: nextDue, icon: CreditCard, amount: t.monthlyPremium, daysLeft: getDaysLeft(nextDue), targetTab: 'inventory' });
         }
       }
     });
 
+    getOverdueBookings(data.bookings).forEach(b => {
+      groups.leasing.push({
+        tool: `${b.clientName || 'Customer'} (${b.overdueItemsSummary})`,
+        type: 'Overdue Tool Return',
+        date: b.returnDate,
+        icon: Clock,
+        daysLeft: -b.overdueDays,
+        targetTab: 'invoices',
+        invoiceSearch: b.invoiceNo || b.clientName || ''
+      });
+    });
+
     data.bookings.forEach(b => {
-      if (b.status === 'Active' && isExpiringSoon(b.returnDate, 2)) {
-        groups.leasing.push({
-          tool: b.tool?.number || 'Unknown Tool',
-          type: 'Return Due Soon',
-          date: b.returnDate,
-          icon: Clock,
-          daysLeft: getDaysLeft(b.returnDate)
-        });
+      if (['Active', 'Confirmed'].includes(b.status) && isExpiringSoon(b.returnDate, 2)) {
+        const dLeft = getDaysLeft(b.returnDate);
+        if (dLeft >= 0) {
+          const itemLabel = (b.items && b.items.length > 0)
+            ? b.items.map(it => it.toolNumber || it.model).filter(Boolean).join(', ')
+            : (b.tool?.number || 'Rental Tool');
+          groups.leasing.push({
+            tool: `${b.clientName || 'Customer'} (${itemLabel})`,
+            type: 'Return Due Soon',
+            date: b.returnDate,
+            icon: Clock,
+            daysLeft: dLeft,
+            targetTab: 'invoices',
+            invoiceSearch: b.invoiceNo || b.clientName || ''
+          });
+        }
       }
     });
 
@@ -331,7 +362,19 @@ const Dashboard = ({ role = 'User', name = 'Guest', setActiveTab }) => {
             <span className="pending-actions-badge">Action Required</span>
           </div>
           <div className="reminders-grid">
-            {Object.values(groupedReminders).flat().slice(0, 4).map((r, i) => <ReminderCard key={i} r={r} />)}
+            {Object.values(groupedReminders).flat().slice(0, 4).map((r, i) => (
+              <ReminderCard
+                key={i}
+                r={r}
+                onClick={() => {
+                  if (r.targetTab === 'invoices' && onOpenInvoices) {
+                    onOpenInvoices({ tab: 'Invoices', search: r.invoiceSearch || '' });
+                  } else if (r.targetTab && setActiveTab) {
+                    setActiveTab(r.targetTab);
+                  }
+                }}
+              />
+            ))}
           </div>
         </div>
       )}

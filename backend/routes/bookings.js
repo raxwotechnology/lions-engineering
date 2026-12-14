@@ -115,18 +115,19 @@ function calculate24HourRentalDays(pickupDate, returnDate, graceHours = 2) {
 }
 
 function calcBookingTotals(body) {
-  let totalDays = Number(body.totalDays) || 0;
-  if (totalDays <= 0 && body.pickupDate && body.returnDate) {
-    totalDays = calculate24HourRentalDays(body.pickupDate, body.returnDate, 2);
-  }
-  if (totalDays <= 0) totalDays = 1;
-
-  const pickup = body.pickupDate ? new Date(body.pickupDate) : new Date();
-  const ret = body.returnDate ? new Date(body.returnDate) : pickup;
-
   const items = Array.isArray(body.items) ? body.items : [];
   const accessories = Array.isArray(body.accessories) ? body.accessories : [];
   const soldItems = Array.isArray(body.soldItems) ? body.soldItems : [];
+  const isSoldOnly = items.length === 0 && accessories.length === 0 && soldItems.length > 0;
+
+  let totalDays = isSoldOnly ? 0 : (Number(body.totalDays) || 0);
+  if (!isSoldOnly && totalDays <= 0 && body.pickupDate && body.returnDate) {
+    totalDays = calculate24HourRentalDays(body.pickupDate, body.returnDate, 2);
+  }
+  if (!isSoldOnly && totalDays <= 0) totalDays = 1;
+
+  const pickup = body.pickupDate ? new Date(body.pickupDate) : new Date();
+  const ret = body.returnDate ? new Date(body.returnDate) : pickup;
 
   const getCost = (item, rate) => {
     let cost = 0;
@@ -445,40 +446,43 @@ router.get('/available-tools', authMiddleware, async (req, res) => {
   const { pickupDate, returnDate } = req.query;
   try {
     const unavailableStatuses = ['Maintenance', 'Repair', 'Maintaining', 'Under Repair', 'Unavailable'];
-    let bookedIds = [];
+    const bookedIdSet = new Set();
 
     if (pickupDate && returnDate) {
       const start = new Date(pickupDate);
       const end = new Date(returnDate);
       if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
         const overlapping = await Booking.find({
-          status: { $nin: ['Cancelled', 'Returned'] },
+          status: { $nin: ['Cancelled', 'Returned', 'Completed'] },
           pickupDate: { $lt: end },
           returnDate: { $gt: start }
         }).select('tool items');
 
-        const idSet = new Set();
         overlapping.forEach((b) => {
-          if (b.tool) idSet.add(b.tool.toString());
+          if (b.tool) bookedIdSet.add(b.tool.toString());
           (b.items || []).forEach((it) => {
-            if (it.tool) idSet.add(it.tool.toString());
+            if (it.tool && it.returnStatus !== 'Returned') {
+              bookedIdSet.add(it.tool.toString());
+            }
           });
         });
-        bookedIds = [...idSet];
       }
     }
 
-    const query = {
-      status: { $nin: unavailableStatuses },
-      ...(bookedIds.length ? { _id: { $nin: bookedIds } } : {})
-    };
+    const allTools = await Tool.find({
+      status: { $nin: unavailableStatuses }
+    }).sort({ number: 1 });
 
-    let availableTools = await Tool.find(query).sort({ number: 1 });
+    // Multi-stock tools with remaining stock > 0 remain available even when some units are rented
+    let availableTools = allTools.filter((t) => {
+      const stockNum = Number(t.stock ?? 0);
+      if (stockNum > 0) return true;
+      // Legacy 0/null stock: exclude if currently booked for overlapping dates
+      return !bookedIdSet.has(String(t._id)) && t.status === 'Available';
+    });
 
-    // Prefer tools with stock; if none, still return rentable tools (legacy records may lack stock)
-    const withStock = availableTools.filter((t) => (t.stock ?? 1) > 0);
-    if (withStock.length > 0) {
-      availableTools = withStock;
+    if (availableTools.length === 0) {
+      availableTools = allTools.filter((t) => (t.stock ?? 0) > 0);
     }
 
     res.json(availableTools);
@@ -492,10 +496,11 @@ router.post('/', authMiddleware, async (req, res) => {
   const { pickupDate, returnDate } = req.body;
   const items = Array.isArray(req.body.items) ? req.body.items : [];
   const accessories = Array.isArray(req.body.accessories) ? req.body.accessories : [];
+  const soldItems = Array.isArray(req.body.soldItems) ? req.body.soldItems : [];
 
   try {
-    if (items.length === 0 && accessories.length === 0) {
-      return res.status(400).json({ message: 'Please select at least one tool or accessory.' });
+    if (items.length === 0 && accessories.length === 0 && soldItems.length === 0) {
+      return res.status(400).json({ message: 'Please select at least one tool, accessory, or sold item.' });
     }
 
     const validItems = items.filter((it) => isValidObjectId(it.tool));
@@ -622,6 +627,8 @@ router.post('/', authMiddleware, async (req, res) => {
 async function processBookingSideEffects(newBooking, options = {}) {
     const { isNew = false, oldStatus = null, previousAdvance = 0 } = options;
     // 1. Auto-generate or Update invoice
+    let syncedInvoiceId = newBooking.invoiceId || null;
+    let syncedInvoiceNo = newBooking.invoiceNo || '';
     try {
       const existingInvoice = await Invoice.findOne({ bookingId: newBooking._id });
       
@@ -631,20 +638,24 @@ async function processBookingSideEffects(newBooking, options = {}) {
       const itemsList = Array.isArray(newBooking.items) ? newBooking.items : [];
       const soldList = Array.isArray(newBooking.soldItems) ? newBooking.soldItems : [];
       const toolsDesc = itemsList.map(it => `${it.toolNumber} (${it.model})`).join(', ');
-      const soldDesc = soldList.map(s => `${s.toolNumber} (${s.model}) x${s.quantity || 1}`).join(', ');
+      const soldDesc = soldList.map(s => `${s.toolNumber ? `${s.toolNumber} ` : ''}(${s.model || 'Item'}) x${s.quantity || 1}`).join(', ');
       const toolsNo = itemsList.map(it => it.toolNumber).join(' / ');
       const accOnlyLabel = accList.map(a => a.name).filter(Boolean).join(' / ');
-      const tNo = toolsNo || accOnlyLabel;
+      const soldOnlyLabel = soldList.map(s => s.toolNumber || s.model).filter(Boolean).join(' / ');
+      const tNo = toolsNo || accOnlyLabel || soldOnlyLabel;
 
+      const isSoldOnly = itemsList.length === 0 && accList.length === 0 && soldList.length > 0;
       const invoiceData = {
         date: new Date(),
         clientName: newBooking.clientName,
         clientPhone: newBooking.clientPhone || '',
         clientNic: newBooking.clientNic || '',
         toolNo: tNo,
-        toolType: itemsList.length > 1 ? 'Multiple Tools' : (itemsList[0]?.category || (accList.length ? 'Accessories' : 'Tool')),
-        jobDescription: `Rental: ${new Date(newBooking.pickupDate).toLocaleDateString()} - ${new Date(newBooking.returnDate).toLocaleDateString()}${toolsDesc ? `\nTools: ${toolsDesc}` : ''}${accDesc ? `\nAccessories: ${accDesc}` : ''}${soldDesc ? `\nSold: ${soldDesc}` : ''}`,
-        totalUnits: newBooking.totalDays || 1,
+        toolType: itemsList.length > 1 ? 'Multiple Tools' : (itemsList[0]?.category || (accList.length ? 'Accessories' : (soldList.length ? 'Sold Items' : 'Tool'))),
+        jobDescription: isSoldOnly
+          ? `Direct Sale: ${soldDesc}`
+          : `Rental: ${new Date(newBooking.pickupDate).toLocaleDateString()} - ${new Date(newBooking.returnDate).toLocaleDateString()}${toolsDesc ? `\nTools: ${toolsDesc}` : ''}${accDesc ? `\nAccessories: ${accDesc}` : ''}${soldDesc ? `\nSold: ${soldDesc}` : ''}`,
+        totalUnits: isSoldOnly ? 0 : (newBooking.totalDays || 1),
         unitType: 'Days',
         ratePerUnit: itemsList.length === 1 ? itemsList[0].dailyRate : 0,
         transportCharge: newBooking.transportCharge || 0,
@@ -661,30 +672,54 @@ async function processBookingSideEffects(newBooking, options = {}) {
         balanceAmount: newBooking.balanceAmount || 0,
         pickupDate: newBooking.pickupDate,
         returnDate: newBooking.returnDate,
-        totalDays: newBooking.totalDays || 1,
+        totalDays: isSoldOnly ? 0 : (newBooking.totalDays || 1),
         bookingId: newBooking._id,
-        items: itemsList.map(it => ({
-          toolNumber: it.toolNumber,
-          model: it.model,
-          category: it.category,
-          dailyRate: Number(it.dailyRate) || 0,
-          quantity: Number(it.quantity) || 1,
-          rentalDays: Number(it.rentalDays || newBooking.totalDays || 1),
-          totalUnits: Number(it.rentalDays || newBooking.totalDays || 1),
-          unitType: 'Days'
-        })),
-        accessories: accList.map(a => ({ 
-          number: a.number,
-          name: a.name, 
-          quantity: a.quantity, 
-          price: a.price 
-        })),
-        soldItems: soldList.map(s => ({
-          toolNumber: s.toolNumber,
-          model: s.model,
-          price: Number(s.price) || 0,
-          quantity: Number(s.quantity) || 1
-        })),
+        items: itemsList.map(it => {
+          const rDays = Number(it.rentalDays || newBooking.totalDays || 1);
+          const lineTotal = (Number(it.dailyRate) || 0) * (Number(it.quantity) || 1) * rDays;
+          const paid = Number(it.amountPaid) || 0;
+          const due = it.amountDue !== undefined ? Number(it.amountDue) : Math.max(0, lineTotal - paid);
+          return {
+            toolNumber: it.toolNumber,
+            model: it.model,
+            category: it.category,
+            dailyRate: Number(it.dailyRate) || 0,
+            quantity: Number(it.quantity) || 1,
+            rentalDays: rDays,
+            totalUnits: rDays,
+            unitType: 'Days',
+            amountPaid: paid,
+            amountDue: due,
+            returnStatus: it.returnStatus || ''
+          };
+        }),
+        accessories: accList.map(a => {
+          const rDays = Number(a.rentalDays || newBooking.totalDays || 1);
+          const lineTotal = (Number(a.price) || 0) * (Number(a.quantity) || 1) * rDays;
+          const paid = Number(a.amountPaid) || 0;
+          const due = a.amountDue !== undefined ? Number(a.amountDue) : Math.max(0, lineTotal - paid);
+          return {
+            number: a.number,
+            name: a.name,
+            quantity: a.quantity,
+            price: a.price,
+            amountPaid: paid,
+            amountDue: due
+          };
+        }),
+        soldItems: soldList.map(s => {
+          const lineTotal = (Number(s.price) || 0) * (Number(s.quantity) || 1);
+          const paid = Number(s.amountPaid) || 0;
+          const due = s.amountDue !== undefined ? Number(s.amountDue) : Math.max(0, lineTotal - paid);
+          return {
+            toolNumber: s.toolNumber,
+            model: s.model,
+            price: Number(s.price) || 0,
+            quantity: Number(s.quantity) || 1,
+            amountPaid: paid,
+            amountDue: due
+          };
+        }),
         updatedBy: newBooking.updatedBy,
         updatedByName: newBooking.updatedByName,
         remarks: `Auto-updated from booking ${newBooking.bookingId}`
@@ -693,14 +728,21 @@ async function processBookingSideEffects(newBooking, options = {}) {
       let linkedInvoiceId = existingInvoice?._id;
       let linkedInvoiceNo = existingInvoice?.invoiceNo;
 
+      const isInvoicePaid = Number(invoiceData.totalAmount) > 0 && Number(invoiceData.balanceAmount) <= 0;
+
       if (existingInvoice) {
+        if (isInvoicePaid) {
+          invoiceData.status = 'Paid';
+        } else if (existingInvoice.status === 'Paid') {
+          invoiceData.status = 'Sent';
+        }
         await Invoice.findByIdAndUpdate(existingInvoice._id, invoiceData);
-        console.log('DEBUG: Existing invoice updated:', existingInvoice.invoiceNo);
+        console.log('DEBUG: Existing invoice updated:', existingInvoice.invoiceNo, 'Status:', invoiceData.status || existingInvoice.status);
       } else {
         const seq = await getNextSequence('invoiceNo');
         const year = new Date().getFullYear().toString().slice(-2);
         invoiceData.invoiceNo = `INV-${year}-${seq.toString().padStart(4, '0')}`;
-        invoiceData.status = 'Draft';
+        invoiceData.status = isInvoicePaid ? 'Paid' : 'Draft';
         const newInvoice = new Invoice(invoiceData);
         await newInvoice.save();
         linkedInvoiceId = newInvoice._id;
@@ -710,6 +752,8 @@ async function processBookingSideEffects(newBooking, options = {}) {
 
       // Keep booking record linked to the invoice number for the UI
       if (linkedInvoiceId && linkedInvoiceNo) {
+        syncedInvoiceId = linkedInvoiceId;
+        syncedInvoiceNo = linkedInvoiceNo;
         await Booking.findByIdAndUpdate(newBooking._id, {
           invoiceId: linkedInvoiceId,
           invoiceNo: linkedInvoiceNo
@@ -729,12 +773,14 @@ async function processBookingSideEffects(newBooking, options = {}) {
         if (existingClient) {
           existingClient.totalHires = (existingClient.totalHires || 0) + 1;
           if (newBooking.clientPhone) existingClient.contact = newBooking.clientPhone;
+          if (newBooking.clientNic) existingClient.nic = newBooking.clientNic;
           if (newBooking.customerIdFront) existingClient.customerIdFront = newBooking.customerIdFront;
           if (newBooking.customerIdBack) existingClient.customerIdBack = newBooking.customerIdBack;
           await existingClient.save();
         } else {
           const newClient = new Client({
             name: targetName,
+            nic: newBooking.clientNic || '',
             contact: newBooking.clientPhone || '',
             totalHires: 1,
             outstanding: newBooking.balanceAmount || 0,
@@ -758,16 +804,34 @@ async function processBookingSideEffects(newBooking, options = {}) {
 
       const itemsList = Array.isArray(newBooking.items) ? newBooking.items : [];
       const accListPay = Array.isArray(newBooking.accessories) ? newBooking.accessories : [];
+      const soldListPay = Array.isArray(newBooking.soldItems) ? newBooking.soldItems : [];
       const tNo = itemsList.map(it => it.toolNumber).join(' / ')
         || accListPay.map(a => a.name).filter(Boolean).join(' / ')
+        || soldListPay.map(s => s.toolNumber || s.model).filter(Boolean).join(' / ')
         || 'Various';
 
+      const prevAdv = Number(previousAdvance) || 0;
+      const newAdv = parseFloat(newBooking.advancePayment) || 0;
+      const advanceDelta = newAdv - prevAdv;
+
+      const existingPayment = await Payment.findOne({
+        $or: [
+          { bookingId: newBooking._id },
+          ...(syncedInvoiceId ? [{ invoiceId: syncedInvoiceId }] : [])
+        ]
+      });
+
+      const paymentDate = (isNew && advAmt > 0) || advanceDelta > 0
+        ? new Date()
+        : (existingPayment?.date || newBooking.createdAt || newBooking.pickupDate || new Date());
+
       const paymentData = {
-        date: newBooking.pickupDate || new Date(),
+        date: paymentDate,
         client: newBooking.clientName,
         tool: tNo,
         days: newBooking.totalDays || 1,
         takenAmount: advAmt,
+        paidAmount: advAmt,
         hireAmount: totalAmt,
         transportCharge: newBooking.transportCharge || 0,
         fuelCharge: newBooking.fuelCharge || 0,
@@ -778,13 +842,23 @@ async function processBookingSideEffects(newBooking, options = {}) {
         paymentMethod: newBooking.paymentMethod || 'Cash',
         address: newBooking.notes || 'Rental',
         city: newBooking.pickupLocation || 'Rental',
-        bookingId: newBooking._id
+        bookingId: newBooking._id,
+        ...(syncedInvoiceId ? { invoiceId: syncedInvoiceId } : {}),
+        ...(syncedInvoiceNo ? { invoiceNo: syncedInvoiceNo } : {})
       };
-      await Payment.findOneAndUpdate(
-        { bookingId: newBooking._id },
-        { ...paymentData, accountId: newBooking.accountId || undefined },
-        { upsert: true, new: true }
-      );
+      if (existingPayment) {
+        await Payment.findByIdAndUpdate(
+          existingPayment._id,
+          { ...paymentData, accountId: newBooking.accountId || existingPayment.accountId || undefined },
+          { new: true }
+        );
+      } else {
+        await Payment.findOneAndUpdate(
+          { bookingId: newBooking._id },
+          { ...paymentData, accountId: newBooking.accountId || undefined },
+          { upsert: true, new: true }
+        );
+      }
       
       // UPDATE BALANCE IF BANK TRANSFER
       if (newBooking.paymentMethod === 'Bank Transfer' && newBooking.accountId) {
@@ -818,9 +892,6 @@ async function processBookingSideEffects(newBooking, options = {}) {
       }
 
       // Send advance receipt when payment increases (not on initial booking confirm SMS)
-      const prevAdv = Number(previousAdvance) || 0;
-      const newAdv = parseFloat(newBooking.advancePayment) || 0;
-      const advanceDelta = newAdv - prevAdv;
       if (advanceDelta > 0 && !isNew) {
         const advResult = await sendAdvancePaymentSms(
           newBooking,
@@ -875,6 +946,9 @@ router.post('/bulk', authMiddleware, async (req, res) => {
             ...it,
             tool: typeof it.tool === 'object' ? it.tool._id : it.tool
           }));
+        } else {
+          booking.tool = undefined;
+          booking.items = [];
         }
         
         booking.updatedBy = req.user.id;
@@ -882,6 +956,48 @@ router.post('/bulk', authMiddleware, async (req, res) => {
 
         const saved = await booking.save();
         console.log(`[BULK] Saved item ${i+1}/${bookings.length}: ${booking.bookingId}`);
+
+        // Update Tool stock for rented items
+        for (const item of (saved.items || [])) {
+          if (!isValidObjectId(item.tool)) continue;
+          try {
+            const qty = Number(item.quantity) || 1;
+            const updatedTool = await Tool.findByIdAndUpdate(item.tool, { $inc: { stock: -qty } }, { new: true });
+            if (updatedTool && updatedTool.stock <= 0) {
+              await Tool.findByIdAndUpdate(item.tool, { status: 'Booked' });
+            }
+          } catch (tErr) { console.error('[BULK] Tool stock update fail:', tErr.message); }
+        }
+
+        // Update Tool stock for sold items
+        for (const sold of (saved.soldItems || [])) {
+          if (!isValidObjectId(sold.tool)) continue;
+          try {
+            const qty = Number(sold.quantity) || 1;
+            const updatedTool = await Tool.findByIdAndUpdate(sold.tool, { $inc: { stock: -qty } }, { new: true });
+            if (updatedTool && updatedTool.stock <= 0) {
+              await Tool.findByIdAndUpdate(sold.tool, { status: 'Sold' });
+            }
+          } catch (tErr) { console.error('[BULK] Sold tool stock update fail:', tErr.message); }
+        }
+
+        // Update Accessory stock
+        for (const accItem of (bData.accessories || [])) {
+          const id = accItem.accessory || accItem.accessoryId;
+          if (!id) continue;
+          try {
+            const qty = Number(accItem.quantity) || 0;
+            if (qty > 0) {
+              const updated = await Accessory.findByIdAndUpdate(id, { $inc: { stock: -qty } }, { new: true });
+              if (updated) {
+                let status = 'In Stock';
+                if (updated.stock <= 0) status = 'Out of Stock';
+                else if (updated.stock < 5) status = 'Low Stock';
+                await Accessory.findByIdAndUpdate(id, { status });
+              }
+            }
+          } catch (accErr) { console.error('[BULK] Accessory stock update fail:', accErr.message); }
+        }
         
         // Process side effects (invoice, client, payment, stock)
         // We await this to ensure sequential processing
@@ -1134,6 +1250,10 @@ router.put('/:id/partial-return', authMiddleware, async (req, res) => {
 
     const { returnDate, returnedItems, returnedAccessories, paidNotReturnedItems, paidNotReturnedAccessories, returnedWithoutPayItems, returnedWithoutPayAccessories, soldItems: soldItemsPayload, paymentAmount, paymentMethod, accountId } = req.body;
     const returnDateObj = new Date(returnDate || Date.now());
+    const prevItemPaidSum =
+      (booking.items || []).reduce((s, it) => s + (Number(it.amountPaid) || 0), 0) +
+      (booking.accessories || []).reduce((s, ac) => s + (Number(ac.amountPaid) || 0), 0) +
+      (booking.soldItems || []).reduce((s, sl) => s + (Number(sl.amountPaid) || 0), 0);
 
     let allFullyReturned = true;
 
@@ -1171,7 +1291,7 @@ router.put('/:id/partial-return', authMiddleware, async (req, res) => {
           // Restore Tool Stock
           if (isValidObjectId(item.tool)) {
             const updatedTool = await Tool.findByIdAndUpdate(item.tool, { $inc: { stock: qty } }, { new: true });
-            if (updatedTool && updatedTool.stock > 0 && updatedTool.status === 'Booked') {
+            if (updatedTool && updatedTool.stock > 0 && ['Booked', 'Unavailable'].includes(updatedTool.status)) {
               await Tool.findByIdAndUpdate(item.tool, { status: 'Available' });
             }
           }
@@ -1203,7 +1323,7 @@ router.put('/:id/partial-return', authMiddleware, async (req, res) => {
           // Restore stock
           if (isValidObjectId(item.tool)) {
             const updatedTool = await Tool.findByIdAndUpdate(item.tool, { $inc: { stock: qty } }, { new: true });
-            if (updatedTool && updatedTool.stock > 0 && updatedTool.status === 'Booked') {
+            if (updatedTool && updatedTool.stock > 0 && ['Booked', 'Unavailable'].includes(updatedTool.status)) {
               await Tool.findByIdAndUpdate(item.tool, { status: 'Available' });
             }
           }
@@ -1334,6 +1454,14 @@ router.put('/:id/partial-return', authMiddleware, async (req, res) => {
       }
     }
 
+    // Legacy single-tool fallback: restore stock if booking has no items array
+    if (allFullyReturned && (!booking.items || booking.items.length === 0) && isValidObjectId(booking.tool) && booking.status !== 'Returned') {
+      const updatedTool = await Tool.findByIdAndUpdate(booking.tool, { $inc: { stock: 1 } }, { new: true });
+      if (updatedTool && updatedTool.stock > 0 && ['Booked', 'Unavailable'].includes(updatedTool.status)) {
+        await Tool.findByIdAndUpdate(booking.tool, { status: 'Available' });
+      }
+    }
+
     booking.actualReturnDate = returnDateObj;
     if (allFullyReturned) {
       booking.status = 'Returned';
@@ -1346,9 +1474,16 @@ router.put('/:id/partial-return', authMiddleware, async (req, res) => {
     }
 
     const previousAdvance = booking.advancePayment || 0;
+    const newItemPaidSum =
+      (booking.items || []).reduce((s, it) => s + (Number(it.amountPaid) || 0), 0) +
+      (booking.accessories || []).reduce((s, ac) => s + (Number(ac.amountPaid) || 0), 0) +
+      (booking.soldItems || []).reduce((s, sl) => s + (Number(sl.amountPaid) || 0), 0);
+    const itemPaidDelta = Math.max(0, newItemPaidSum - prevItemPaidSum);
 
-    if (paymentAmount !== undefined) {
+    if (paymentAmount !== undefined && paymentAmount !== null && paymentAmount !== '') {
       booking.advancePayment = (booking.advancePayment || 0) + Number(paymentAmount);
+    } else if (itemPaidDelta > 0) {
+      booking.advancePayment = (booking.advancePayment || 0) + itemPaidDelta;
     }
     if (paymentMethod) booking.paymentMethod = paymentMethod;
     if (accountId) booking.accountId = accountId;

@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const Invoice = require('../models/Invoice');
 const Booking = require('../models/Booking');
+const Client = require('../models/Client');
 const Counter = require('../models/Counter');
 const Accessory = require('../models/Accessory');
 const Payment = require('../models/Payment');
@@ -20,28 +21,37 @@ async function getNextSequence(name) {
   return counter.seq;
 }
 
-// Helper to sync invoice to payment book
-async function syncToPaymentBook(invoice) {
+// Helper to sync invoice to payment book (avoid duplicate payments when linked to a booking)
+async function syncToPaymentBook(invoice, { paymentReceivedNow = false } = {}) {
+    const existing = await Payment.findOne({
+        $or: [
+            ...(invoice.bookingId ? [{ bookingId: invoice.bookingId }] : []),
+            { invoiceId: invoice._id }
+        ]
+    });
+
     const paymentData = {
-        date: invoice.date,
+        date: paymentReceivedNow ? new Date() : (existing?.date || invoice.date || new Date()),
         client: invoice.clientName,
         tool: invoice.items?.[0]?.toolNumber || invoice.toolNo || 'Various',
         city: invoice.site || '',
         hireAmount: invoice.totalAmount,
         takenAmount: invoice.advancePayment || 0,
-        balance: invoice.totalAmount - (invoice.advancePayment || 0),
-        status: invoice.status === 'Paid' ? 'Paid' : 'Pending',
-        paymentMethod: invoice.paymentMethod || 'Cash',
-        accountId: invoice.accountId,
+        paidAmount: invoice.advancePayment || 0,
+        balance: Math.max(0, (invoice.totalAmount || 0) - (invoice.advancePayment || 0)),
+        status: invoice.status === 'Paid' ? 'Paid' : ((invoice.advancePayment || 0) > 0 ? 'Partial' : 'Pending'),
+        paymentMethod: invoice.paymentMethod || existing?.paymentMethod || 'Cash',
+        accountId: invoice.accountId || existing?.accountId,
+        ...(invoice.bookingId ? { bookingId: invoice.bookingId } : {}),
         invoiceId: invoice._id,
         invoiceNo: invoice.invoiceNo
     };
 
-    await Payment.findOneAndUpdate(
-        { invoiceId: invoice._id },
-        paymentData,
-        { upsert: true, new: true }
-    );
+    if (existing) {
+        await Payment.findByIdAndUpdate(existing._id, paymentData, { new: true });
+    } else {
+        await Payment.create(paymentData);
+    }
 }
 
 async function syncBookingInvoiceFromInvoice(invoice) {
@@ -64,8 +74,67 @@ async function syncBookingInvoiceFromInvoice(invoice) {
 // Get all invoices
 router.get('/', authMiddleware, async (req, res) => {
   try {
-    const invoices = await Invoice.find().sort({ createdAt: -1 });
-    res.json(invoices);
+    const invoices = await Invoice.find().sort({ createdAt: -1 }).lean();
+
+    const bookingIds = invoices.map((inv) => inv.bookingId).filter(Boolean);
+    const bookings = bookingIds.length
+      ? await Booking.find({ _id: { $in: bookingIds } })
+          .select('clientNic clientPhone customerIdFront customerIdBack items accessories soldItems advancePayment balanceAmount totalAmount')
+          .lean()
+      : [];
+    const bookingMap = new Map(bookings.map((b) => [String(b._id), b]));
+
+    const clients = await Client.find()
+      .select('name nic contact customerIdFront customerIdBack')
+      .lean();
+    const clientMap = new Map(
+      clients
+        .filter((c) => c.name)
+        .map((c) => [c.name.trim().toLowerCase(), c])
+    );
+
+    const enriched = invoices.map((inv) => {
+      const booking = inv.bookingId ? bookingMap.get(String(inv.bookingId)) : null;
+      const client = inv.clientName
+        ? clientMap.get(inv.clientName.trim().toLowerCase())
+        : null;
+
+      const mergePaymentFields = (invArr = [], bkArr = [], keyFn) =>
+        invArr.map((entry, idx) => {
+          const bkMatch = bkArr[idx] || bkArr.find((b) => keyFn(b) === keyFn(entry));
+          const amountPaid = entry.amountPaid !== undefined && entry.amountPaid !== 0
+            ? Number(entry.amountPaid)
+            : Number(bkMatch?.amountPaid || 0);
+          const amountDue = entry.amountDue !== undefined && entry.amountDue !== 0
+            ? Number(entry.amountDue)
+            : Number(bkMatch?.amountDue ?? 0);
+          return {
+            ...entry,
+            amountPaid,
+            amountDue,
+            returnStatus: entry.returnStatus || bkMatch?.returnStatus || ''
+          };
+        });
+
+      return {
+        ...inv,
+        clientNic: inv.clientNic || booking?.clientNic || client?.nic || '',
+        clientPhone: inv.clientPhone || booking?.clientPhone || client?.contact || '',
+        customerIdFront: inv.customerIdFront || booking?.customerIdFront || client?.customerIdFront || '',
+        customerIdBack: inv.customerIdBack || booking?.customerIdBack || client?.customerIdBack || '',
+        items: booking
+          ? mergePaymentFields(inv.items, booking.items, (x) => x.toolNumber || '')
+          : inv.items,
+        accessories: booking
+          ? mergePaymentFields(inv.accessories, booking.accessories, (x) => x.name || '')
+          : inv.accessories,
+        soldItems: booking
+          ? mergePaymentFields(inv.soldItems, booking.soldItems, (x) => `${x.toolNumber || ''}-${x.model || ''}`)
+          : inv.soldItems
+      };
+    });
+
+    res.json(enriched);
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -156,7 +225,7 @@ router.post('/:id/pay', authMiddleware, async (req, res) => {
     invoice.updatedByName = req.user.name;
 
     const saved = await invoice.save();
-    await syncToPaymentBook(saved);
+    await syncToPaymentBook(saved, { paymentReceivedNow: amountAdded > 0 });
     await syncBookingInvoiceFromInvoice(saved);
 
     // Update bank balance if Bank Transfer

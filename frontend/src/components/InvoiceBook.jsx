@@ -21,23 +21,31 @@ const toNum = (v) => {
 };
 const fmtMoney = (v) => `LKR ${toNum(v).toLocaleString()}`;
 
-const InvoiceBook = ({ initialTab }) => {
+const InvoiceBook = ({ initialTab, navContext }) => {
   const userRole = localStorage.getItem('raxwo_user_role');
   const isDev = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
   const canManage = isDev || ['Admin', 'Manager'].includes((userRole || '').trim());
 
-  const [activeTab, setActiveTab] = useState(initialTab || 'Summaries');
+  const [activeTab, setActiveTab] = useState(navContext?.tab || initialTab || 'Summaries');
 
   useEffect(() => {
     if (initialTab) {
       setActiveTab(initialTab);
     }
   }, [initialTab]);
+
   const [invoices, setInvoices] = useState([]);
   const [payments, setPayments] = useState([]);
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(navContext?.search || '');
+
+  useEffect(() => {
+    if (navContext) {
+      if (navContext.tab) setActiveTab(navContext.tab);
+      if (navContext.search !== undefined) setSearchTerm(navContext.search);
+    }
+  }, [navContext]);
   
   const [showModal, setShowModal] = useState(false);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
@@ -127,6 +135,7 @@ const InvoiceBook = ({ initialTab }) => {
       toast.success('Payment applied successfully!');
       setPaymentModalOpen(false);
       fetchData();
+      window.dispatchEvent(new Event('raxwo_data_updated'));
       setTimeout(() => setSuccessMsg(''), 3000);
     } catch (err) {
       toast.error('Failed to apply payment.');
@@ -147,6 +156,7 @@ const InvoiceBook = ({ initialTab }) => {
         await api.delete(`invoices/${id}`);
         toast.success('Invoice deleted successfully.');
         fetchData();
+        window.dispatchEvent(new Event('raxwo_data_updated'));
       } catch (err) {
         toast.error('Failed to delete invoice.');
       }
@@ -165,6 +175,7 @@ const InvoiceBook = ({ initialTab }) => {
         await paymentAPI.delete(id);
         toast.success('Payment record deleted successfully.');
         fetchData();
+        window.dispatchEvent(new Event('raxwo_data_updated'));
       } catch {
         toast.error('Failed to delete payment.');
       }
@@ -233,14 +244,30 @@ const InvoiceBook = ({ initialTab }) => {
 
   // 2. All Invoices
   const formattedInvoices = useMemo(() => {
+    const clientByName = new Map(
+      clients
+        .filter(c => c.name)
+        .map(c => [c.name.trim().toLowerCase(), c])
+    );
+
     return invoices.map(inv => {
+      const matchedClient = inv.clientName
+        ? clientByName.get(inv.clientName.trim().toLowerCase())
+        : null;
+      const enrichedInv = {
+        ...inv,
+        clientNic: inv.clientNic || matchedClient?.nic || '',
+        clientPhone: inv.clientPhone || matchedClient?.contact || '',
+        customerIdFront: inv.customerIdFront || matchedClient?.customerIdFront || '',
+        customerIdBack: inv.customerIdBack || matchedClient?.customerIdBack || ''
+      };
       const total = toNum(inv.totalAmount);
       const balance = inv.balanceAmount !== undefined ? toNum(inv.balanceAmount) : total;
       const invStatus = (inv.status || '').toString().trim().toLowerCase();
       const isPaid = invStatus === 'paid';
       return {
-        ...inv,
-        rawData: inv,
+        ...enrichedInv,
+        rawData: enrichedInv,
         invoiceNo_disp: <strong style={{ color: 'var(--text-main)' }}>{inv.invoiceNo}</strong>,
         date_disp: inv.date
           ? (() => {
@@ -262,13 +289,13 @@ const InvoiceBook = ({ initialTab }) => {
         action: (
           <div className="table-actions" onClick={e => e.stopPropagation()}>
             
-                <button className="action-icon-btn btn-details" onClick={(e) => { e.stopPropagation(); setSelectedRecord(inv.rawData || inv); setIsDetailsOpen(true); }} title="View Details">
+                <button className="action-icon-btn btn-details" onClick={(e) => { e.stopPropagation(); setSelectedRecord(enrichedInv); setIsDetailsOpen(true); }} title="View Details">
                   <Eye />
                 </button>
-                <button className="action-icon-btn btn-print" onClick={() => generateInvoicePDF(inv)} title="Download PDF">
+                <button className="action-icon-btn btn-print" onClick={() => generateInvoicePDF(enrichedInv)} title="Download PDF">
                <FileDown />
             </button>
-            <button className="action-icon-btn btn-details" style={{ background: '#64748b', color:'#fff' }} onClick={() => generateInvoicePDF(inv, 'print')} title="Direct Print">
+            <button className="action-icon-btn btn-details" style={{ background: '#64748b', color:'#fff' }} onClick={() => generateInvoicePDF(enrichedInv, 'print')} title="Direct Print">
                <Printer />
             </button>
             <button
@@ -296,7 +323,7 @@ const InvoiceBook = ({ initialTab }) => {
       (inv.clientName || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
       (inv.invoiceNo  || '').toLowerCase().includes(searchTerm.toLowerCase())
     );
-  }, [invoices, searchTerm, canManage]);
+  }, [invoices, clients, searchTerm, canManage]);
 
   // 3. All Payments
   const formattedPayments = useMemo(() => {
@@ -487,7 +514,7 @@ const InvoiceBook = ({ initialTab }) => {
         <InvoiceForm onSubmit={async (d) => { if (editingItem) await api.put(`/invoices/${editingItem._id}`, d); else await api.post('/invoices', d); setShowModal(false); fetchData(); }} onCancel={() => setShowModal(false)} initialData={editingItem} />
       </Modal>
 
-      <Modal isOpen={isDetailsOpen} onClose={() => setIsDetailsOpen(false)} title="Transaction Details">
+      <Modal isOpen={isDetailsOpen} onClose={() => setIsDetailsOpen(false)} title="Transaction Details" wide>
         <RecordDetails data={selectedRecord} type={activeTab === 'Payments' ? 'payment' : 'invoice'} />
       </Modal>
       

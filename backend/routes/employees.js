@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const Employee = require('../models/Employee');
+const Attendance = require('../models/Attendance');
 const { authMiddleware, authorizeRoles } = require('../middleware/authMiddleware');
 
 // GET all employees
@@ -18,6 +19,9 @@ router.post('/', authMiddleware, async (req, res, next) => {
   const data = { ...req.body };
   if (!data.username || (typeof data.username === 'string' && data.username.trim() === '')) {
     delete data.username;
+  }
+  if (Array.isArray(data.permissions)) {
+    data.permissions = [...new Set(data.permissions.map((p) => String(p).trim()).filter(Boolean))];
   }
   
   const record = new Employee(data);
@@ -42,12 +46,16 @@ router.put('/:id', authMiddleware, authorizeRoles('Admin', 'Manager'), async (re
       employee.username = data.username.trim();
     }
 
-    const fields = ['name', 'nic', 'role', 'contact', 'joinedDate', 'status', 'basicSalary', 'hourlyRate'];
+    const fields = ['name', 'nic', 'role', 'contact', 'joinedDate', 'status', 'basicSalary', 'hourlyRate', 'salaryCategory'];
     fields.forEach(field => {
       if (data.hasOwnProperty(field)) {
         employee[field] = data[field];
       }
     });
+
+    if (Array.isArray(data.permissions)) {
+      employee.permissions = [...new Set(data.permissions.map((p) => String(p).trim()).filter(Boolean))];
+    }
 
     if (data.password && (typeof data.password === 'string' && data.password.trim() !== '')) {
       employee.password = data.password;
@@ -63,7 +71,10 @@ router.put('/:id', authMiddleware, authorizeRoles('Admin', 'Manager'), async (re
 // DELETE employee
 router.delete('/:id', authMiddleware, authorizeRoles('Admin'), async (req, res, next) => {
   try {
-    await Employee.findByIdAndDelete(req.params.id);
+    const emp = await Employee.findByIdAndDelete(req.params.id);
+    if (emp?.name) {
+      await Attendance.deleteMany({ employee: emp.name });
+    }
     res.json({ message: 'Deleted' });
   } catch (err) {
     res.status(500).json({ message: err.message });

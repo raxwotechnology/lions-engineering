@@ -3,7 +3,7 @@ import DataTable from './DataTable';
 import Modal from './Modal';
 import { toolAPI, markLeasePayment } from '../services/api';
 import { generatePDFReport } from '../utils/reportGenerator';
-import { Download, Search, RefreshCw, PlusCircle, CheckCircle, XCircle, CreditCard, ChevronRight, Wrench, Info, AlertCircle, Package, Trash2, FileText, Plus } from 'lucide-react';
+import { Download, Search, RefreshCw, PlusCircle, CheckCircle, XCircle, CreditCard, ChevronRight, Wrench, Info, AlertCircle, Package, Trash2, FileText, Plus, Eye, Users } from 'lucide-react';
 import '../styles/forms.css';
 import '../styles/books.css';
 import RecordDetails from './RecordDetails';
@@ -87,13 +87,14 @@ const Tools = () => {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [viewModalOpen, setViewModalOpen] = useState(false);
+  const [holdersModalTool, setHoldersModalTool] = useState(null);
   const [selectedRecord, setSelectedRecord] = useState(null);
   const [toolRecords, setToolRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState('inventory');
 
-  const columns = ['TOOL ID / SERIAL', 'MODEL', 'CATEGORY', 'DAILY RATE', 'QUANTITY', 'STATUS', 'ACTION'];
+  const columns = ['TOOL ID / SERIAL', 'MODEL', 'CATEGORY', 'DAILY RATE', 'QUANTITY', 'CURRENTLY WITH', 'STATUS', 'ACTION'];
 
   useEffect(() => { fetchTools(); }, []);
 
@@ -141,6 +142,23 @@ const Tools = () => {
           <span className="status-badge status-confirmed" style={{ background: 'var(--bg-side)', color: 'var(--text-main)', fontWeight: 800 }}>
             {t.stock ?? 1}
           </span>
+        ),
+        'CURRENTLY WITH': Array.isArray(t.activeHolders) && t.activeHolders.length > 0 ? (
+          <button
+            type="button"
+            className="booking-btn-view"
+            onClick={(e) => {
+              e.stopPropagation();
+              setHoldersModalTool(t);
+            }}
+            title="View customers / owner holding this tool"
+            style={{ padding: '5px 12px', fontSize: '0.78rem' }}
+          >
+            <Eye size={14} />
+            <span>View ({t.activeHolders.length})</span>
+          </button>
+        ) : (
+          <span style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>In Warehouse</span>
         ),
         'STATUS': (
           <select
@@ -295,8 +313,85 @@ const Tools = () => {
         />
       )}
 
-      <Modal isOpen={viewModalOpen} onClose={() => setViewModalOpen(false)} title="Tool Profile">
+      <Modal isOpen={viewModalOpen} onClose={() => setViewModalOpen(false)} title="Tool Profile" wide>
         <RecordDetails data={selectedRecord?.rawData || selectedRecord} type="tool" />
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(holdersModalTool)}
+        onClose={() => setHoldersModalTool(null)}
+        title={`Taken By — ${holdersModalTool?.number || ''}${holdersModalTool?.model ? ` (${holdersModalTool.model})` : ''}`}
+      >
+        {holdersModalTool && (
+          <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '65vh', overflowY: 'auto' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.82rem', color: 'var(--text-dim)', paddingBottom: '6px', borderBottom: '1px solid var(--border)' }}>
+              <span>
+                <Users size={14} style={{ verticalAlign: 'middle', marginRight: '6px' }} />
+                Active Holders: <strong>{(holdersModalTool.activeHolders || []).length}</strong>
+              </span>
+              <span>
+                In Stock: <strong>{holdersModalTool.stock ?? 0}</strong>
+              </span>
+            </div>
+
+            {(holdersModalTool.activeHolders || []).length === 0 ? (
+              <p style={{ margin: 0, color: 'var(--text-dim)', textAlign: 'center', padding: '16px 0' }}>
+                All units are currently in the warehouse.
+              </p>
+            ) : (
+              (holdersModalTool.activeHolders || []).map((h, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '10px',
+                    padding: '12px 14px',
+                    borderRadius: '10px',
+                    border: '1px solid var(--border)',
+                    background: 'var(--bg-main)'
+                  }}
+                >
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <strong style={{ color: 'var(--text-main)' }}>
+                        {h.type === 'Owner' ? '🏢 ' : '👤 '}{h.name}
+                      </strong>
+                      <span
+                        className="status-badge"
+                        style={{
+                          fontSize: '0.7rem',
+                          fontWeight: 800,
+                          background: h.type === 'Owner' ? 'var(--accent-soft)' : 'rgba(245, 158, 11, 0.15)',
+                          color: h.type === 'Owner' ? 'var(--accent)' : '#b45309'
+                        }}
+                      >
+                        Qty: {h.qty}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginTop: '4px' }}>
+                      {h.type === 'Customer' && h.phone && <span>📞 {h.phone} · </span>}
+                      {h.type === 'Customer' && h.invoiceNo && <span>{h.invoiceNo} · </span>}
+                      {h.type === 'Owner' && h.purpose && <span>{h.purpose} · </span>}
+                      {h.returnDate ? `Due: ${new Date(h.returnDate).toLocaleDateString()}` : (h.takenDate ? `Taken: ${new Date(h.takenDate).toLocaleDateString()}` : '')}
+                    </div>
+                  </div>
+                  <span className={`status-badge ${h.type === 'Owner' ? 'status-confirmed' : 'status-active'}`}>
+                    {h.type === 'Owner' ? 'Owner Use' : (h.status || 'Rented')}
+                  </span>
+                </div>
+              ))
+            )}
+
+            <div className="modal-actions" style={{ marginTop: '4px' }}>
+              <button type="button" className="cancel-btn" onClick={() => setHoldersModalTool(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
 
       <Modal isOpen={isModalOpen} onClose={() => { setIsModalOpen(false); setSelectedRecord(null); }} title={selectedRecord ? 'Edit Tool' : 'Register Tool'}>

@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { LogOut, Menu, X, Sun, Moon } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { Menu, X, Sun, Moon, Bell, AlertTriangle, Phone, ArrowRight } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import Dashboard from './components/Dashboard';
 import BookingBook from './components/BookingBook';
@@ -16,13 +16,22 @@ import ExtraIncome from './components/ExtraIncome';
 import Expenses from './components/Expenses';
 import Accounts from './components/Accounts';
 import Cheques from './components/Cheques';
-import { settingsAPI } from './services/api';
+import api, { settingsAPI, bookingAPI } from './services/api';
+import Modal from './components/Modal';
+import { getOverdueBookings } from './utils/overdueAlerts';
+import {
+  parseStoredPermissions,
+  hasTabPermission,
+  getFirstAllowedTab
+} from './utils/permissions';
 import ComplianceBook from './components/ComplianceBook';
 import Login from './components/Login';
 import AuditLog from './components/AuditLog';
 import RoleSelection from './components/RoleSelection';
 import ToolRegistration from './components/ToolRegistration';
+import OwnerToolUse from './components/OwnerToolUse';
 import Settings from './components/Settings';
+import AdminProfileModal from './components/AdminProfileModal';
 import { alertDialog } from './utils/feedback';
 import './App.css';
 import './styles/Modal.css';
@@ -40,11 +49,13 @@ const PAGE_TITLES = {
   invoices: 'Customer Invoices',
   quotations: 'Service Quotes',
   attendance: 'Staff Attendance',
+  attendanceReport: 'Staff Attendance Report',
   extraIncome: 'Operational Income',
   expenses: 'Business Expenses',
   accounts: 'Accounts Management',
   cheques: 'Cheques Management',
   'tool-reg': 'Tool Registration',
+  ownerUse: 'Owner Personal Tool Use',
   hires: 'Daily Rental Log',
   settings: 'System Configuration',
   audit: 'System Audit Trail',
@@ -61,7 +72,25 @@ const App = () => {
   const [appSettings, setAppSettings] = useState(null);
 
   const userRole = localStorage.getItem('raxwo_user_role');
-  const userName = localStorage.getItem('raxwo_user_name');
+  const [userName, setUserName] = useState(() => localStorage.getItem('raxwo_user_name'));
+  const [userAvatar, setUserAvatar] = useState(() => localStorage.getItem('raxwo_user_avatar') || '');
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [userPermissions, setUserPermissions] = useState(() =>
+    parseStoredPermissions(localStorage.getItem('raxwo_user_permissions'))
+  );
+  const [allBookings, setAllBookings] = useState([]);
+  const [overdueModalOpen, setOverdueModalOpen] = useState(false);
+  const [overdueBannerDismissed, setOverdueBannerDismissed] = useState(false);
+  const [invoiceNavContext, setInvoiceNavContext] = useState(null);
+
+  const openInvoicesPage = useCallback((ctx = {}) => {
+    setInvoiceNavContext({
+      tab: ctx.tab || 'Invoices',
+      search: ctx.search || '',
+      key: Date.now()
+    });
+    setActiveTab('invoices');
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -93,20 +122,81 @@ const App = () => {
     });
   };
 
-  const isAdminOrManager = ['admin', 'manager'].includes(String(userRole || '').toLowerCase());
-  const staffAllowedTabs = ['dashboard', 'bookings', 'inventory', 'compliance', 'tool-reg'];
-
-  // Keep non-admin/manager users confined to staffAllowedTabs
+  // Sync latest role, profile & permissions from server when authenticated
   useEffect(() => {
-    if (isAuthenticated && !isAdminOrManager && !staffAllowedTabs.includes(activeTab)) {
-      setActiveTab('dashboard');
+    if (!isAuthenticated) return;
+    api.get('auth/me')
+      .then((res) => {
+        if (res.data) {
+          if (res.data.role) localStorage.setItem('raxwo_user_role', res.data.role);
+          if (res.data.name) {
+            localStorage.setItem('raxwo_user_name', res.data.name);
+            setUserName(res.data.name);
+          }
+          if (res.data.avatar !== undefined) {
+            localStorage.setItem('raxwo_user_avatar', res.data.avatar || '');
+            setUserAvatar(res.data.avatar || '');
+          }
+          if (Array.isArray(res.data.permissions)) {
+            localStorage.setItem('raxwo_user_permissions', JSON.stringify(res.data.permissions));
+            setUserPermissions(res.data.permissions);
+          }
+        }
+      })
+      .catch(() => {});
+  }, [isAuthenticated]);
+
+  const fetchOverdueCheck = useCallback(async () => {
+    if (!isAuthenticated) return;
+    try {
+      const res = await bookingAPI.get();
+      setAllBookings(Array.isArray(res.data) ? res.data : []);
+    } catch {
+      // Ignore silent background alert refresh failures
     }
-  }, [isAuthenticated, isAdminOrManager, activeTab]);
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setAllBookings([]);
+      return;
+    }
+    fetchOverdueCheck();
+    const timer = setInterval(fetchOverdueCheck, 60000);
+    window.addEventListener('raxwo_data_updated', fetchOverdueCheck);
+    window.addEventListener('focus', fetchOverdueCheck);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('raxwo_data_updated', fetchOverdueCheck);
+      window.removeEventListener('focus', fetchOverdueCheck);
+    };
+  }, [isAuthenticated, fetchOverdueCheck]);
+
+  const overdueBookings = useMemo(
+    () => getOverdueBookings(allBookings),
+    [allBookings]
+  );
+
+  // Keep users confined to their permitted tabs
+  useEffect(() => {
+    if (isAuthenticated && !hasTabPermission(userRole, userPermissions, activeTab)) {
+      const fallbackTab = getFirstAllowedTab(userRole, userPermissions);
+      if (fallbackTab !== activeTab) {
+        setActiveTab(fallbackTab);
+      }
+    }
+  }, [isAuthenticated, userRole, userPermissions, activeTab]);
 
   const handleLogout = () => {
     localStorage.removeItem('raxwo_auth_token');
     localStorage.removeItem('raxwo_user_role');
     localStorage.removeItem('raxwo_user_name');
+    localStorage.removeItem('raxwo_user_avatar');
+    localStorage.removeItem('raxwo_user_permissions');
+    setUserName(null);
+    setUserAvatar('');
+    setUserPermissions(null);
+    setProfileModalOpen(false);
     setIsAuthenticated(false);
     setSelectedRole(null);
     setActiveTab('dashboard');
@@ -130,24 +220,30 @@ const App = () => {
   // (Previously a 15-minute inactivity timer was here)
 
   const renderContent = () => {
-    if (!isAdminOrManager && !staffAllowedTabs.includes(activeTab)) {
-      return <Dashboard key="dashboard" role={userRole} name={userName} setActiveTab={setActiveTab} />;
+    if (!hasTabPermission(userRole, userPermissions, activeTab)) {
+      const fallbackTab = getFirstAllowedTab(userRole, userPermissions);
+      if (fallbackTab === 'dashboard') {
+        return <Dashboard key="dashboard" role={userRole} name={userName} setActiveTab={setActiveTab} onOpenInvoices={openInvoicesPage} />;
+      }
+      return null;
     }
 
     switch (activeTab) {
-      case 'dashboard': return <Dashboard key="dashboard" role={userRole} name={userName} setActiveTab={setActiveTab} />;
+      case 'dashboard': return <Dashboard key="dashboard" role={userRole} name={userName} setActiveTab={setActiveTab} onOpenInvoices={openInvoicesPage} />;
       case 'inventory': return <InventoryDashboard />;
       case 'bookings': return <BookingBook setActiveTab={setActiveTab} />;
       case 'tool-reg': return <ToolRegistration onComplete={() => setActiveTab('inventory')} />;
       case 'salaries': return <SalaryBook />;
       case 'payments':
-      case 'invoices': return <InvoiceBook initialTab={activeTab === 'payments' ? 'Payments' : 'Summaries'} />;
+      case 'invoices': return <InvoiceBook initialTab={activeTab === 'payments' ? 'Payments' : 'Summaries'} navContext={activeTab === 'invoices' ? invoiceNavContext : null} />;
       case 'clients': return <Clients />;
       case 'compliance': return <ComplianceBook />;
+      case 'ownerUse': return <OwnerToolUse />;
       case 'employees': return <Employees />;
       case 'reports': return <FinancialReport appSettings={appSettings} />;
       case 'quotations': return <QuotationBook />;
-      case 'attendance': return <AttendanceBook />;
+      case 'attendance': return <AttendanceBook key="attendance-daily" mode="daily" />;
+      case 'attendanceReport': return <AttendanceBook key="attendance-report" mode="report" />;
       case 'extraIncome': return <ExtraIncome />;
       case 'expenses': return <Expenses />;
       case 'accounts': return <Accounts />;
@@ -166,7 +262,12 @@ const App = () => {
       <Login
         roleContext={selectedRole}
         onLoginSuccess={() => {
-          setActiveTab('dashboard');
+          const perms = parseStoredPermissions(localStorage.getItem('raxwo_user_permissions'));
+          const role = localStorage.getItem('raxwo_user_role');
+          setUserName(localStorage.getItem('raxwo_user_name'));
+          setUserAvatar(localStorage.getItem('raxwo_user_avatar') || '');
+          setUserPermissions(perms);
+          setActiveTab(getFirstAllowedTab(role, perms));
           setIsAuthenticated(true);
         }}
         onBack={() => setSelectedRole(null)}
@@ -184,12 +285,16 @@ const App = () => {
       <Sidebar
         activeTab={activeTab}
         setActiveTab={(tab) => {
+          if (tab === 'invoices') setInvoiceNavContext({ tab: 'Summaries', search: '', key: Date.now() });
           setActiveTab(tab);
           setIsSidebarOpen(false);
         }}
         handleLogout={handleLogout}
         role={userRole}
+        permissions={userPermissions}
         userName={userName}
+        userAvatar={userAvatar}
+        onOpenProfile={() => setProfileModalOpen(true)}
         isOpen={isSidebarOpen}
         isCollapsed={isSidebarCollapsed}
         onClose={() => setIsSidebarOpen(false)}
@@ -210,6 +315,18 @@ const App = () => {
           </div>
 
           <div className="header-right">
+            {overdueBookings.length > 0 && (
+              <button
+                type="button"
+                className="overdue-bell-btn"
+                onClick={() => setOverdueModalOpen(true)}
+                title={`${overdueBookings.length} overdue tool return(s)`}
+              >
+                <Bell size={16} />
+                <span>{overdueBookings.length} Overdue</span>
+              </button>
+            )}
+
             <button
               className="theme-toggle-btn"
               onClick={toggleTheme}
@@ -219,26 +336,178 @@ const App = () => {
               {theme === 'light' ? <Moon size={20} /> : <Sun size={20} />}
             </button>
 
-            <div className="user-nav-info">
+            <button
+              type="button"
+              className="user-nav-info"
+              onClick={() => setProfileModalOpen(true)}
+              title="Open Profile & Branding"
+            >
               <div className="nav-avatar">
-                {(userName || 'A')[0].toUpperCase()}
+                {userAvatar ? (
+                  <img src={userAvatar} alt={userName || 'Admin'} className="nav-avatar-img" />
+                ) : (
+                  (userName || 'A')[0].toUpperCase()
+                )}
               </div>
               <div className="user-details">
                 <p className="user-name-text">{userName && userName !== 'null' ? userName : 'Administrator'}</p>
                 <span className="user-role-text">{userRole || 'System Access'}</span>
               </div>
-            </div>
-
-            <button className="header-logout-btn" onClick={handleLogout} title="Sign Out">
-              <LogOut size={18} />
-              <span>Logout</span>
             </button>
           </div>
         </header>
 
         <div className="content-area">
+          {overdueBookings.length > 0 && !overdueBannerDismissed && (
+            <div className="global-overdue-banner" role="alert">
+              <div className="global-overdue-left">
+                <AlertTriangle size={18} />
+                <div>
+                  <strong>
+                    Overdue Tool Return Alert ({overdueBookings.length})
+                  </strong>
+                  <span>
+                    {' — '}
+                    {overdueBookings
+                      .slice(0, 3)
+                      .map((b) => `${b.clientName || 'Customer'} (${b.overdueItemsSummary} · ${b.overdueDays}d late)`)
+                      .join(', ')}
+                    {overdueBookings.length > 3 ? ` +${overdueBookings.length - 3} more` : ''}
+                  </span>
+                </div>
+              </div>
+              <div className="global-overdue-actions">
+                <button
+                  type="button"
+                  className="global-overdue-view-btn"
+                  onClick={() => {
+                    if (hasTabPermission(userRole, userPermissions, 'invoices')) {
+                      const first = overdueBookings[0];
+                      openInvoicesPage({
+                        tab: 'Invoices',
+                        search: overdueBookings.length === 1 ? (first?.invoiceNo || first?.clientName || '') : ''
+                      });
+                    } else {
+                      setOverdueModalOpen(true);
+                    }
+                  }}
+                >
+                  Go to Invoices
+                </button>
+                <button
+                  type="button"
+                  className="global-overdue-close-btn"
+                  onClick={() => setOverdueBannerDismissed(true)}
+                  aria-label="Dismiss overdue banner"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+          )}
           {renderContent()}
         </div>
+
+        <Modal
+          isOpen={overdueModalOpen}
+          onClose={() => setOverdueModalOpen(false)}
+          title={`Overdue Tool Returns (${overdueBookings.length})`}
+        >
+          <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {overdueBookings.map((b) => (
+              <div
+                key={b._id || b.bookingId}
+                className="overdue-modal-item"
+                style={{ cursor: hasTabPermission(userRole, userPermissions, 'invoices') ? 'pointer' : 'default' }}
+                onClick={() => {
+                  if (hasTabPermission(userRole, userPermissions, 'invoices')) {
+                    setOverdueModalOpen(false);
+                    openInvoicesPage({ tab: 'Invoices', search: b.invoiceNo || b.clientName || '' });
+                  }
+                }}
+              >
+                <div className="overdue-modal-main">
+                  <div className="overdue-modal-title">
+                    <strong>{b.clientName || 'Unknown Customer'}</strong>
+                    <span className="overdue-days-pill">
+                      {b.overdueDays} {b.overdueDays === 1 ? 'Day' : 'Days'} Overdue
+                    </span>
+                  </div>
+                  <div className="overdue-modal-meta">
+                    <span>Tools: <strong>{b.overdueItemsSummary}</strong></span>
+                    {b.earliestReturnDate && (
+                      <span> · Due: {b.earliestReturnDate.toLocaleDateString()}</span>
+                    )}
+                    {b.invoiceNo && <span> · {b.invoiceNo}</span>}
+                  </div>
+                  {b.clientPhone && (
+                    <div className="overdue-modal-phone">
+                      <Phone size={13} /> <span>{b.clientPhone}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+
+            <div className="modal-actions" style={{ marginTop: '8px' }}>
+              <button
+                type="button"
+                className="cancel-btn"
+                onClick={() => setOverdueModalOpen(false)}
+              >
+                Close
+              </button>
+              {hasTabPermission(userRole, userPermissions, 'invoices') && (
+                <button
+                  type="button"
+                  className="submit-btn"
+                  onClick={() => {
+                    setOverdueModalOpen(false);
+                    openInvoicesPage({ tab: 'Invoices', search: '' });
+                  }}
+                >
+                  <span>Go to Invoices &amp; Payments</span>
+                  <ArrowRight size={16} />
+                </button>
+              )}
+              {hasTabPermission(userRole, userPermissions, 'bookings') && (
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  onClick={() => {
+                    setOverdueModalOpen(false);
+                    setActiveTab('bookings');
+                  }}
+                >
+                  <span>Rentals &amp; Bookings</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </Modal>
+        <AdminProfileModal
+          isOpen={profileModalOpen}
+          onClose={() => setProfileModalOpen(false)}
+          userName={userName}
+          userRole={userRole}
+          userAvatar={userAvatar}
+          appSettings={appSettings}
+          onProfileSaved={(updated) => {
+            if (updated?.name) {
+              localStorage.setItem('raxwo_user_name', updated.name);
+              setUserName(updated.name);
+            }
+            if (updated?.avatar !== undefined) {
+              localStorage.setItem('raxwo_user_avatar', updated.avatar || '');
+              setUserAvatar(updated.avatar || '');
+            }
+            if (updated?.settings) {
+              setAppSettings(updated.settings);
+            } else {
+              fetchSettings();
+            }
+          }}
+        />
       </main>
     </div>
   );

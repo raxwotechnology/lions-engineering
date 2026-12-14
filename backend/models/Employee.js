@@ -4,7 +4,7 @@ const bcrypt = require('bcryptjs');
 const EmployeeSchema = new mongoose.Schema({
   name:       { type: String, required: true },
   nic:        { type: String },
-  role:       { type: String, enum: ['Operator', 'Helper', 'Mechanic', 'Admin', 'Manager', 'Technician', 'Other'], default: 'Operator' },
+  role:       { type: String, enum: ['Operator', 'Helper', 'Mechanic', 'Admin', 'Manager', 'Technician', 'Cashier', 'Other'], default: 'Operator' },
   contact:    { type: String },
   joinedDate: { type: Date, default: Date.now },
   status:     { type: String, enum: ['Active', 'Inactive'], default: 'Active' },
@@ -12,7 +12,12 @@ const EmployeeSchema = new mongoose.Schema({
   hourlyRate:  { type: Number, default: 0 },
   salaryCategory: { type: String, enum: ['Monthly', 'Weekly', 'Day Payment'], default: 'Monthly' },
   username:   { type: String, unique: true, sparse: true },
-  password:   { type: String }
+  password:   { type: String },
+  avatar:     { type: String, default: '' },
+  permissions: {
+    type: [String],
+    default: ['dashboard', 'bookings', 'inventory', 'compliance']
+  }
 }, { timestamps: true });
 
 // Hash password before saving

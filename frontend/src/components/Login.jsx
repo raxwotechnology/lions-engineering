@@ -21,6 +21,11 @@ const Login = ({ onLoginSuccess, roleContext, onBack, appSettings }) => {
         localStorage.setItem('raxwo_auth_token', res.data.token);
         localStorage.setItem('raxwo_user_role', res.data.user.role);
         localStorage.setItem('raxwo_user_name', res.data.user.name);
+        localStorage.setItem('raxwo_user_avatar', res.data.user.avatar || '');
+        localStorage.setItem(
+          'raxwo_user_permissions',
+          JSON.stringify(Array.isArray(res.data.user.permissions) ? res.data.user.permissions : [])
+        );
         onLoginSuccess();
       }
     } catch (err) {

@@ -18,7 +18,10 @@ const InvoiceSchema = new mongoose.Schema({
     quantity: { type: Number, default: 1 },
     rentalDays: Number,
     totalUnits: Number,
-    unitType: String
+    unitType: String,
+    amountPaid: { type: Number, default: 0 },
+    amountDue: { type: Number, default: 0 },
+    returnStatus: { type: String, default: '' }
   }],
   
   // Time tracking
@@ -56,14 +59,18 @@ const InvoiceSchema = new mongoose.Schema({
     number: String,
     name: String,
     quantity: Number,
-    price: Number
+    price: Number,
+    amountPaid: { type: Number, default: 0 },
+    amountDue: { type: Number, default: 0 }
   }],
   // Tools sold outright (one-time purchase, not rented) as part of this booking
   soldItems: [{
     toolNumber: String,
     model: String,
     price: Number,
-    quantity: Number
+    quantity: Number,
+    amountPaid: { type: Number, default: 0 },
+    amountDue: { type: Number, default: 0 }
   }],
   accountId: { type: mongoose.Schema.Types.ObjectId, ref: 'Account' },
   paymentMethod: { type: String, default: 'Cash' },

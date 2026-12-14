@@ -18,6 +18,7 @@ import '../styles/books.css';
 import { calculateBookingCosts } from '../utils/bookingCalculations';
 import { confirmDialog, toast } from '../utils/feedback';
 import { formatDateYMD } from '../utils/dateFormat';
+import { getBookingOverdueInfo } from '../utils/overdueAlerts';
 
 const BookingBook = ({ setActiveTab }) => {
   const userRole = localStorage.getItem('raxwo_user_role');
@@ -140,6 +141,7 @@ const BookingBook = ({ setActiveTab }) => {
         return {
           ...item,
           rawData: item,
+          overdueInfo: getBookingOverdueInfo(item),
           displayId: item.bookingId || `BK-${(index + 1).toString().padStart(3, '0')}`,
           displayInvoiceNo: item.invoiceNo || '',
           clientName: item.clientName,
@@ -162,10 +164,17 @@ const BookingBook = ({ setActiveTab }) => {
     }
   };
 
+  const overdueCount = useMemo(
+    () => bookings.filter(b => b.overdueInfo).length,
+    [bookings]
+  );
+
   const filteredRecords = useMemo(() => {
     return bookings.filter(r => {
       let matchStatus = true;
-      if (statusFilter === 'Returned (Unpaid)') {
+      if (statusFilter === 'Overdue') {
+        matchStatus = Boolean(r.overdueInfo);
+      } else if (statusFilter === 'Returned (Unpaid)') {
         matchStatus = r.status === 'Returned' && (r.balanceAmount || 0) > 0;
       } else if (statusFilter !== 'All') {
         matchStatus = r.status === statusFilter;
@@ -203,6 +212,7 @@ const BookingBook = ({ setActiveTab }) => {
       const items = Array.isArray(r.items) && r.items.length > 0 ? r.items : null;
       const bookingDays = Number(r.totalDays) || 1;
 
+      const isSoldOnlyRow = !items && (!r.accessories || r.accessories.length === 0) && Array.isArray(r.soldItems) && r.soldItems.length > 0;
       if (items) {
         items.forEach((it, idx) => {
           const qty = Number(it.quantity) || 1;
@@ -230,11 +240,12 @@ const BookingBook = ({ setActiveTab }) => {
         rows.push({
           ...r,
           _rowKey: `${r._id || r.displayId}-item-0`,
-          itemToolNumber: toolNumber || '—',
-          itemModel: model,
+          itemToolNumber: isSoldOnlyRow ? (r.soldItems[0]?.toolNumber || 'SOLD') : (toolNumber || '—'),
+          itemModel: isSoldOnlyRow ? (r.soldItems.map(s => s.model || 'Item').join(', ')) : model,
           itemQuantity: qty,
           itemDailyRate: rate,
-          itemDays: days,
+          itemDays: isSoldOnlyRow ? '—' : days,
+          totalDays: isSoldOnlyRow ? '—' : r.totalDays,
           // Legacy bookings rarely have a per-tool dailyRate saved separately
           // from the booking total, so fall back to the booking's total.
           itemLineTotal: rate > 0 ? (rate * qty * days) : (Number(r.totalAmount) || 0)
@@ -376,6 +387,7 @@ const BookingBook = ({ setActiveTab }) => {
       await bookingAPI.update(record._id, { status: nextStatus });
       setSuccess(`Status updated to ${nextStatus}`);
       fetchBookings();
+      window.dispatchEvent(new Event('raxwo_data_updated'));
       setTimeout(() => setSuccess(null), 2000);
     } catch (err) {
       setError('Quick update failed.');
@@ -397,6 +409,7 @@ const BookingBook = ({ setActiveTab }) => {
         setSuccess('Booking record deleted.');
         toast.success('Booking record deleted.');
         fetchBookings();
+        window.dispatchEvent(new Event('raxwo_data_updated'));
         setTimeout(() => setSuccess(null), 3000);
       } catch (err) {
         setError('Could not delete record.');
@@ -459,9 +472,10 @@ const BookingBook = ({ setActiveTab }) => {
         const res = await bookingAPI.bulkCreate(formData);
         const list = res.data?.bookings || res.data || [];
         const smsCount = list.filter((b) => b.smsSent).length;
-        let msg = `${formData.length} booking(s) created successfully.`;
+        let msg = `${formData.length} separate booking(s) & invoice(s) created successfully.`;
         if (smsCount > 0) msg += ` ${smsCount} confirmation SMS sent.`;
         setSuccess(msg);
+        toast.success(msg);
         const firstBooking = list[0];
         if (firstBooking) {
           try {
@@ -507,6 +521,7 @@ const BookingBook = ({ setActiveTab }) => {
         }
       }
       fetchBookings();
+      window.dispatchEvent(new Event('raxwo_data_updated'));
       setIsModalOpen(false);
       setEditingItem(null);
       setTimeout(() => setSuccess(null), 3000);
@@ -632,9 +647,9 @@ const BookingBook = ({ setActiveTab }) => {
         {/* ─ Row 2: Status & Payment Tabs ─ */}
         <div className="bf-tabs-row">
           <div className="tab-switcher" style={{ margin: 0 }}>
-            {['All', 'Confirmed', 'Active', 'Returned', 'Returned (Unpaid)', 'Cancelled', 'Completed'].map(s => (
+            {['All', 'Overdue', 'Confirmed', 'Active', 'Returned', 'Returned (Unpaid)', 'Cancelled', 'Completed'].map(s => (
               <button key={s} onClick={() => setStatusFilter(s)} className={statusFilter === s ? 'active-tab' : ''}>
-                {s}
+                {s === 'Overdue' && overdueCount > 0 ? `Overdue (${overdueCount})` : s}
               </button>
             ))}
           </div>
@@ -688,6 +703,43 @@ const BookingBook = ({ setActiveTab }) => {
         )}
       </div>
 
+      {overdueCount > 0 && statusFilter !== 'Overdue' && (
+        <div
+          className="form-info-banner"
+          style={{
+            background: 'rgba(239, 68, 68, 0.1)',
+            color: '#dc2626',
+            border: '1px solid rgba(239, 68, 68, 0.35)',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '10px'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <AlertCircle size={18} />
+            <span>
+              <strong>{overdueCount} Overdue Return{overdueCount > 1 ? 's' : ''}:</strong> Return date passed and tools are still not returned.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('Overdue')}
+            style={{
+              padding: '5px 12px',
+              borderRadius: '8px',
+              border: 'none',
+              background: '#ef4444',
+              color: '#fff',
+              fontSize: '0.78rem',
+              fontWeight: 700,
+              cursor: 'pointer'
+            }}
+          >
+            Show Overdue Only
+          </button>
+        </div>
+      )}
+
       {success && <div className="form-info-banner" style={{ background: 'var(--success)', color: '#fff', border: 'none' }}><CheckCircle size={18} /> {success}</div>}
       {error && <div className="form-info-banner" style={{ background: 'var(--danger)', color: '#fff', border: 'none' }}><AlertCircle size={18} /> {error}</div>}
 
@@ -698,6 +750,7 @@ const BookingBook = ({ setActiveTab }) => {
             const items = Array.isArray(r.items) && r.items.length > 0 ? r.items : null;
             const accs = Array.isArray(r.accessories) && r.accessories.length > 0 ? r.accessories : [];
             const sold = Array.isArray(r.soldItems) && r.soldItems.length > 0 ? r.soldItems : [];
+            const isSoldOnly = !items && accs.length === 0 && sold.length > 0;
 
             let toolContent;
             if (items && items.length > 0) {
@@ -732,6 +785,25 @@ const BookingBook = ({ setActiveTab }) => {
                   )}
                 </div>
               );
+            } else if (sold.length > 0 || accs.length > 0) {
+              toolContent = (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxWidth: '320px' }}>
+                  {sold.map((s, idx) => (
+                    <div key={`sold-${idx}`} className="tool-single-pill" style={{ margin: 0, background: 'var(--success-soft)' }}>
+                      <Package size={12} className="tool-pill-icon" />
+                      <span className="tool-pill-number">{s.toolNumber || 'SOLD'}</span>
+                      <span className="tool-pill-model">
+                        {s.model || 'Item'}{Number(s.quantity) > 1 ? ` x${s.quantity}` : ''}
+                      </span>
+                    </div>
+                  ))}
+                  {accs.length > 0 && (
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', fontWeight: 600 }}>
+                      + {accs.map(a => `${a.name} (x${a.quantity || 1})`).join(', ')}
+                    </div>
+                  )}
+                </div>
+              );
             } else {
               const toolObj = r.tool;
               const toolNumber = (typeof toolObj === 'object' && toolObj) ? (toolObj.number || '') : (r.toolNo || '');
@@ -751,8 +823,32 @@ const BookingBook = ({ setActiveTab }) => {
               CUSTOMER: <strong style={{ color: 'var(--text-main)' }}>{r.clientName || '—'}</strong>,
               TOOL: toolContent,
               PICKUP: r.displayPickup,
-              RETURN: r.displayReturn,
-              DAYS: <span className="status-badge status-confirmed" style={{ background: 'var(--bg-side)', color: 'var(--text-main)' }}>{r.totalDays || 1} Days</span>,
+              RETURN: isSoldOnly ? (
+                <span style={{ color: 'var(--text-dim)' }}>—</span>
+              ) : r.overdueInfo ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                  <span>{r.displayReturn}</span>
+                  <span
+                    style={{
+                      fontSize: '0.68rem',
+                      fontWeight: 800,
+                      color: '#ef4444',
+                      background: 'rgba(239, 68, 68, 0.12)',
+                      padding: '2px 7px',
+                      borderRadius: '999px',
+                      width: 'fit-content',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    OVERDUE ({r.overdueInfo.overdueDays}d)
+                  </span>
+                </div>
+              ) : r.displayReturn,
+              DAYS: isSoldOnly ? (
+                <span style={{ color: 'var(--text-dim)', fontWeight: 700 }}>—</span>
+              ) : (
+                <span className="status-badge status-confirmed" style={{ background: 'var(--bg-side)', color: 'var(--text-main)' }}>{r.totalDays || 1} Days</span>
+              ),
               TOTAL: <strong style={{ color: 'var(--text-main)', whiteSpace: 'nowrap' }}>LKR {Number(r.totalAmount || 0).toLocaleString()}</strong>,
               PAID: <strong style={{ color: 'var(--success)', whiteSpace: 'nowrap' }}>LKR {Number(r.advancePayment || 0).toLocaleString()}</strong>,
               BALANCE: (
@@ -801,6 +897,7 @@ const BookingBook = ({ setActiveTab }) => {
                       try {
                         await bookingAPI.update(r._id, { status: e.target.value });
                         fetchBookings();
+                        window.dispatchEvent(new Event('raxwo_data_updated'));
                         toast.success('Status updated to ' + e.target.value);
                       } catch (err) { toast.error('Failed to update status.'); }
                     }}
@@ -939,6 +1036,7 @@ const BookingBook = ({ setActiveTab }) => {
         onComplete={(updatedRecord) => {
           setSuccess('Processed successfully.');
           fetchBookings();
+          window.dispatchEvent(new Event('raxwo_data_updated'));
           if (updatedRecord && updatedRecord._id) {
             setReturnRecord(updatedRecord);
           } else {

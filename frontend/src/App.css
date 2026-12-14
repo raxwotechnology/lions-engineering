@@ -47,10 +47,11 @@
 .theme-toggle-btn:hover { background:var(--accent-soft); border-color:var(--accent-border); color:var(--accent); transform:rotate(15deg); }
 .theme-toggle-btn svg { width:16px!important; height:16px!important; }
 
-.user-nav-info { display:flex; align-items:center; gap:9px; padding:4px 12px 4px 4px; border-radius:99px; border:1px solid var(--border); background:var(--bg-main); cursor:default; transition:all 0.2s ease; }
+.user-nav-info { display:flex; align-items:center; gap:9px; padding:4px 12px 4px 4px; border-radius:99px; border:1px solid var(--border); background:var(--bg-main); cursor:pointer; transition:all 0.2s ease; text-align:left; }
 .user-nav-info:hover { border-color:var(--accent-border); background:var(--accent-soft); }
 
-.nav-avatar { width:28px; height:28px; background:var(--accent-gradient); color:#fff; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:0.7rem; flex-shrink:0; box-shadow:0 2px 6px var(--accent-glow); }
+.nav-avatar { width:28px; height:28px; background:var(--accent-gradient); color:#fff; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:0.7rem; flex-shrink:0; box-shadow:0 2px 6px var(--accent-glow); overflow:hidden; }
+.nav-avatar-img { width:100%; height:100%; object-fit:cover; display:block; }
 .nav-avatar.role-admin    { background:var(--color-admin-gradient); }
 .nav-avatar.role-manager  { background:var(--color-manager-gradient); }
 .nav-avatar.role-employee { background:var(--color-employee-gradient); }
@@ -89,3 +90,129 @@
 @media (max-width:480px) { .header-left h2{display:none} .content-area{padding:10px 8px 76px; width:100%; max-width:100vw; box-sizing:border-box;} }
 @keyframes rotate { from{transform:rotate(0deg)} to{transform:rotate(360deg)} }
 .spinner { display:inline-block; animation:rotate 1.2s linear infinite; }
+
+/* ── Global Overdue Tool Return Alert ── */
+@keyframes overduePulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.35); }
+  50% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+}
+
+.overdue-bell-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 99px;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  animation: overduePulse 2s infinite;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.overdue-bell-btn:hover {
+  background: #ef4444;
+  color: #fff;
+}
+
+.global-overdue-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 16px;
+  margin-bottom: 18px;
+  border-radius: var(--r-md);
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #dc2626;
+  font-size: 0.86rem;
+  flex-wrap: wrap;
+}
+
+.global-overdue-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 240px;
+}
+
+.global-overdue-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.global-overdue-view-btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: none;
+  background: #ef4444;
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.global-overdue-close-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  background: transparent;
+  color: #ef4444;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.overdue-modal-item {
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  background: rgba(239, 68, 68, 0.06);
+}
+
+.overdue-modal-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.overdue-days-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.overdue-modal-meta {
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+
+.overdue-modal-phone {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+@media (max-width: 768px) {
+  .overdue-bell-btn span { display: none; }
+  .overdue-bell-btn { width: 36px; padding: 0; justify-content: center; }
+}

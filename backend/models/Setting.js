@@ -1,12 +1,14 @@
 const mongoose = require('mongoose');
 
 const settingSchema = new mongoose.Schema({
-  companyName: { type: String, default: 'LION TOOLS' },
-  address: { type: String, default: 'No. 241, Rajamaha Vihara Rd, Mirihana, Kotte.' },
+  companyName: { type: String, default: 'LIONS ENGINEERING & TOOL CENTER' },
+  address: { type: String, default: 'No: 100/31/C/1, Weralupitiya, Avissawella.' },
   phones: [{ type: String }],
-  email: { type: String, default: 'info@raxwo.com' },
-  regNo: { type: String, default: '73330' },
+  email: { type: String, default: 'lionsengineeringcompany@gmail.com' },
+  regNo: { type: String, default: 'WP/COL/SE/2025/00172' },
   logo: { type: String }, // Base64 or URL
+  adminName: { type: String, default: 'Master Admin' },
+  adminAvatar: { type: String, default: '' },
   currency: { type: String, default: 'LKR' },
   // Full bill SMS sent on booking confirm — editable in Settings
   smsBookingTemplate: { type: String, default: '' },

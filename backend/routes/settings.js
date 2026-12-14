@@ -9,8 +9,11 @@ router.get('/', async (req, res) => {
     let settings = await Setting.findOne();
     if (!settings) {
       settings = await Setting.create({
-        companyName: 'LION TOOLS',
-        phones: ['+94 775 085 815', '+94 723 627 888', '+94 766 779 603']
+        companyName: 'LIONS ENGINEERING & TOOL CENTER',
+        phones: ['074 1620948'],
+        address: 'No: 100/31/C/1, Weralupitiya, Avissawella.',
+        email: 'lionsengineeringcompany@gmail.com',
+        regNo: 'WP/COL/SE/2025/00172'
       });
     }
     res.json(settings);

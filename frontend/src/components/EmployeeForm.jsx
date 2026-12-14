@@ -1,4 +1,10 @@
 import React, { useState, useEffect } from 'react';
+import {
+  PERMISSION_GROUPS,
+  ALL_PERMISSION_KEYS,
+  DEFAULT_STAFF_PERMISSIONS,
+  isAdminOrManagerRole
+} from '../utils/permissions';
 import '../styles/forms.css';
 
 const EmployeeForm = ({ onSubmit, onCancel, initialData }) => {
@@ -7,7 +13,8 @@ const EmployeeForm = ({ onSubmit, onCancel, initialData }) => {
     joinedDate: new Date().toISOString().split('T')[0],
     status: 'Active', username: '', password: '',
     basicSalary: 0, hourlyRate: 0,
-    salaryCategory: 'Monthly'
+    salaryCategory: 'Monthly',
+    permissions: [...DEFAULT_STAFF_PERMISSIONS]
   });
 
   useEffect(() => {
@@ -17,6 +24,9 @@ const EmployeeForm = ({ onSubmit, onCancel, initialData }) => {
         username: initialData.username || '',
         password: '',
         salaryCategory: initialData.salaryCategory || 'Monthly',
+        permissions: Array.isArray(initialData.permissions)
+          ? initialData.permissions
+          : [...DEFAULT_STAFF_PERMISSIONS],
         joinedDate: initialData.joinedDate
           ? new Date(initialData.joinedDate).toISOString().split('T')[0]
           : new Date().toISOString().split('T')[0]
@@ -27,7 +37,8 @@ const EmployeeForm = ({ onSubmit, onCancel, initialData }) => {
         joinedDate: new Date().toISOString().split('T')[0],
         status: 'Active', username: '', password: '',
         basicSalary: 0, hourlyRate: 0,
-        salaryCategory: 'Monthly'
+        salaryCategory: 'Monthly',
+        permissions: [...DEFAULT_STAFF_PERMISSIONS]
       });
     }
   }, [initialData]);
@@ -40,9 +51,28 @@ const EmployeeForm = ({ onSubmit, onCancel, initialData }) => {
     });
   };
 
+  const fullRoleAccess = isAdminOrManagerRole(formData.role);
+  const selectedPermissions = fullRoleAccess
+    ? ALL_PERMISSION_KEYS
+    : (Array.isArray(formData.permissions) ? formData.permissions : []);
+
+  const togglePermission = (key) => {
+    if (fullRoleAccess) return;
+    setFormData(prev => {
+      const current = Array.isArray(prev.permissions) ? prev.permissions : [];
+      const next = current.includes(key)
+        ? current.filter(k => k !== key)
+        : [...current, key];
+      return { ...prev, permissions: next };
+    });
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
-    const submittableData = { ...formData };
+    const submittableData = {
+      ...formData,
+      permissions: fullRoleAccess ? ALL_PERMISSION_KEYS : selectedPermissions
+    };
     if (!submittableData.password && initialData) {
       delete submittableData.password;
     }
@@ -89,6 +119,7 @@ const EmployeeForm = ({ onSubmit, onCancel, initialData }) => {
                 <option value="Technician">Technician</option>
                 <option value="Operator">Operator</option>
                 <option value="Helper">Staff / Helper</option>
+                <option value="Cashier">Cashier</option>
                 <option value="Mechanic">Mechanic</option>
                 <option value="Manager">Manager</option>
                 <option value="Admin">Admin</option>
@@ -176,6 +207,71 @@ const EmployeeForm = ({ onSubmit, onCancel, initialData }) => {
                 required={!initialData && formData.username}
               />
             </div>
+          </div>
+        </div>
+
+        <div className="form-section">
+          <p className="form-section-title">Website Permissions</p>
+          {fullRoleAccess ? (
+            <div className="permissions-admin-note">
+              <strong>{formData.role}</strong> role automatically has full access to all website functions.
+            </div>
+          ) : (
+            <div className="permissions-toolbar">
+              <span className="permissions-count">
+                {selectedPermissions.length} / {ALL_PERMISSION_KEYS.length} functions enabled
+              </span>
+              <div className="permissions-quick-actions">
+                <button
+                  type="button"
+                  className="perm-action-btn"
+                  onClick={() => setFormData(prev => ({ ...prev, permissions: [...ALL_PERMISSION_KEYS] }))}
+                >
+                  Select All
+                </button>
+                <button
+                  type="button"
+                  className="perm-action-btn"
+                  onClick={() => setFormData(prev => ({ ...prev, permissions: [...DEFAULT_STAFF_PERMISSIONS] }))}
+                >
+                  Default Staff
+                </button>
+                <button
+                  type="button"
+                  className="perm-action-btn"
+                  onClick={() => setFormData(prev => ({ ...prev, permissions: [] }))}
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="permissions-groups-list">
+            {PERMISSION_GROUPS.map(group => (
+              <div key={group.title} className="permissions-group">
+                <div className="permissions-group-title">{group.title}</div>
+                <div className="permissions-grid">
+                  {group.items.map(item => {
+                    const checked = selectedPermissions.includes(item.key);
+                    return (
+                      <label
+                        key={item.key}
+                        className={`permission-chip ${checked ? 'checked' : ''} ${fullRoleAccess ? 'disabled' : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={fullRoleAccess}
+                          onChange={() => togglePermission(item.key)}
+                        />
+                        <span>{item.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
 

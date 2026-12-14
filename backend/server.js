@@ -79,6 +79,7 @@ app.use('/api/expenses', require('./routes/expenses'));
 app.use('/api/accounts', require('./routes/accounts'));
 app.use('/api/cheques', require('./routes/cheques'));
 app.use('/api/settings', require('./routes/settings'));
+app.use('/api/owner-tool-use', require('./routes/ownerToolUse'));
 
 app.get('/api/health', (req, res) => {
   const states = ['disconnected', 'connected', 'connecting', 'disconnecting'];

@@ -198,6 +198,10 @@ export const toolAPI    = {
   ...wrapAPI('tools', 'raxwo_tools'),
   getNextNumber: () => api.get('tools/next-id')
 };
+export const ownerToolUseAPI = {
+  ...wrapAPI('owner-tool-use', 'raxwo_owner_tool_use'),
+  returnTool: (id, payload = {}) => api.put(`owner-tool-use/${id}/return`, payload)
+};
 export const vehicleAPI = toolAPI; // Alias for backward compatibility
 export const markLeasePayment = async (toolId, year, month, paid) => {
   const res = await api.patch(

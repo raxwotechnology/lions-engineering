@@ -63,28 +63,107 @@ router.patch('/:id/renew', authMiddleware, authorizeRoles('Admin', 'Manager'), a
   }
 });
 
-// Get all tools with dynamic availability check
+// Get all tools with dynamic availability check & active holders
 router.get('/', authMiddleware, async (req, res) => {
   try {
-    const tools = await Tool.find().sort({ number: 1 });
     const Booking = require('../models/Booking');
+    const OwnerToolUse = require('../models/OwnerToolUse');
+
+    const [tools, activeBookings, activeOwnerUses] = await Promise.all([
+      Tool.find().sort({ number: 1 }),
+      Booking.find({
+        status: { $in: ['Confirmed', 'Active'] }
+      })
+        .select('bookingId invoiceNo clientName clientPhone pickupDate returnDate status tool items')
+        .lean(),
+      OwnerToolUse.find({
+        status: { $in: ['Taken', 'Partially Returned'] }
+      })
+        .select('tool quantity returnedQuantity takenBy purpose takenDate expectedReturnDate status')
+        .lean()
+    ]);
+
     const now = new Date();
 
-    const updatedTools = await Promise.all(tools.map(async (t) => {
-      const activeBooking = await Booking.findOne({
-        tool: t._id,
-        status: { $in: ['Confirmed', 'Active'] },
-        pickupDate: { $lte: now },
-        returnDate: { $gte: now }
-      });
-
+    const updatedTools = tools.map((t) => {
+      const toolIdStr = String(t._id);
       const toolObj = t.toObject();
-      if (activeBooking) {
-        toolObj.status = 'Booked';
-        toolObj.currentBooking = activeBooking;
+      const activeHolders = [];
+      let currentActiveBooking = null;
+
+      for (const b of activeBookings) {
+        const bItems = Array.isArray(b.items) ? b.items : [];
+        const matchedItems = bItems.filter(
+          (it) =>
+            String(it.tool) === toolIdStr &&
+            (Number(it.returnedQuantity) || 0) < (Number(it.quantity) || 1) &&
+            it.returnStatus !== 'Returned'
+        );
+
+        if (matchedItems.length > 0) {
+          const outQty = matchedItems.reduce(
+            (sum, it) => sum + Math.max(0, (Number(it.quantity) || 1) - (Number(it.returnedQuantity) || 0)),
+            0
+          );
+          if (!currentActiveBooking && new Date(b.pickupDate) <= now) {
+            currentActiveBooking = b;
+          }
+          activeHolders.push({
+            type: 'Customer',
+            name: b.clientName || 'Customer',
+            phone: b.clientPhone || '',
+            qty: outQty,
+            invoiceNo: b.invoiceNo || b.bookingId || '',
+            pickupDate: b.pickupDate,
+            returnDate: matchedItems[0].expectedReturnDate || b.returnDate,
+            status: b.status
+          });
+        } else if (bItems.length === 0 && String(b.tool) === toolIdStr) {
+          if (!currentActiveBooking && new Date(b.pickupDate) <= now) {
+            currentActiveBooking = b;
+          }
+          activeHolders.push({
+            type: 'Customer',
+            name: b.clientName || 'Customer',
+            phone: b.clientPhone || '',
+            qty: 1,
+            invoiceNo: b.invoiceNo || b.bookingId || '',
+            pickupDate: b.pickupDate,
+            returnDate: b.returnDate,
+            status: b.status
+          });
+        }
       }
+
+      for (const o of activeOwnerUses) {
+        if (String(o.tool) !== toolIdStr) continue;
+        const remaining = Math.max(0, (Number(o.quantity) || 1) - (Number(o.returnedQuantity) || 0));
+        if (remaining > 0) {
+          activeHolders.push({
+            type: 'Owner',
+            name: o.takenBy || 'Owner',
+            purpose: o.purpose || 'Personal business work',
+            qty: remaining,
+            takenDate: o.takenDate,
+            returnDate: o.expectedReturnDate,
+            status: o.status
+          });
+        }
+      }
+
+      toolObj.activeHolders = activeHolders;
+      if (currentActiveBooking) {
+        toolObj.currentBooking = currentActiveBooking;
+        if ((toolObj.stock ?? 0) <= 0) {
+          toolObj.status = 'Booked';
+        }
+      }
+      if ((toolObj.stock ?? 0) > 0 && toolObj.status === 'Booked') {
+        toolObj.status = 'Available';
+      }
+
       return toolObj;
-    }));
+    });
 
     res.json(updatedTools);
   } catch (err) {

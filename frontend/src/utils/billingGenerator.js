@@ -5,13 +5,14 @@ import { amountToWords } from './numberToWords';
 import api from '../services/api';
 import { toast } from './feedback';
 import { formatDateYMD } from './dateFormat';
+import { wrapCanvasLines, drawSmartPdfText, buildUnicodeAutoTableSupport } from './pdfUnicodeHelper';
 
 const COMPANY_DETAILS = {
-  name: 'LION TOOLS',
-  address: 'No. 241, Rajamaha Vihara Rd, Mirihana, Kotte.',
-  phones: ['+94 777 782 015', '+94 773 123 073', '+94 707 782 015', '+94 777 778 845'],
-  email: 'sampathperera253@gmail.com',
-  regNo: '73330'
+  name: 'LIONS ENGINEERING & TOOL CENTER',
+  address: 'No: 100/31/C/1, Weralupitiya, Avissawella.',
+  phones: ['074 1620948'],
+  email: 'lionsengineeringcompany@gmail.com',
+  regNo: 'WP/COL/SE/2025/00172'
 };
 
 const THEME = {
@@ -35,6 +36,405 @@ const normalizeLogoForJsPDF = (logo) => {
   } catch {
     return null;
   }
+};
+
+const SPECIAL_NOTES_TITLE = 'විශේෂ සටහන්  /  Special Notes:';
+const SPECIAL_NOTES_ITEMS = [
+  {
+    num: '1.',
+    si: 'මිලදී ගත් භාණ්ඩ නැවත භාරගනු හෝ මුදල් ආපසු ගෙවනු නොලැබේ.',
+    en: 'Goods once sold will not be taken back or refunded.'
+  },
+  {
+    num: '2.',
+    si: 'භාණ්ඩ මාරු කරනු ලබන්නේ දින 3ක් ඇතුළත, මෙම බිල්පත ඉදිරිපත් කිරීමෙන් පමණි.',
+    en: 'Items exchanged within 3 days with this bill only.'
+  },
+  {
+    num: '3.',
+    si: 'භාවිතා කරන ලද හා හානි වූ භාණ්ඩ මාරු කරනු නොලැබේ.',
+    en: 'Used or damaged items will not be exchanged.'
+  }
+];
+
+// Render bilingual Sinhala + English special notes as crisp high-DPI PNG for jsPDF
+const createSpecialNotesImage = (widthMm) => {
+  try {
+    const PX_PER_MM = 3.7795275591;
+    const SCALE = 4;
+    const canvasWidth = Math.max(200, Math.round(widthMm * PX_PER_MM * SCALE));
+    const fontFamily = "'Nirmala UI', 'Iskoola Pota', 'Noto Sans Sinhala', 'Segoe UI', Arial, sans-serif";
+    const titleFont = `700 37px ${fontFamily}`;
+    const numFont = `700 32px ${fontFamily}`;
+    const siFont = `600 33px ${fontFamily}`;
+    const enFont = `500 29px ${fontFamily}`;
+
+    const titleLineHeight = 48;
+    const siLineHeight = 42;
+    const enLineHeight = 36;
+    const itemGap = 12;
+    const topPad = 14;
+    const bottomPad = 10;
+    const leftPad = 4;
+    const textX = 48;
+    const textMaxWidth = canvasWidth - textX - 4;
+
+    const measureCanvas = document.createElement('canvas');
+    const mCtx = measureCanvas.getContext('2d');
+    if (!mCtx) return null;
+
+    const prepared = SPECIAL_NOTES_ITEMS.map((item) => {
+      mCtx.font = siFont;
+      const siLines = wrapCanvasLines(mCtx, item.si, textMaxWidth);
+      mCtx.font = enFont;
+      const enLines = wrapCanvasLines(mCtx, `(${item.en})`, textMaxWidth);
+      return { num: item.num, siLines, enLines };
+    });
+
+    let totalHeightPx = topPad + titleLineHeight;
+    prepared.forEach((item, idx) => {
+      totalHeightPx += item.siLines.length * siLineHeight + item.enLines.length * enLineHeight;
+      if (idx < prepared.length - 1) totalHeightPx += itemGap;
+    });
+    totalHeightPx += bottomPad;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = canvasWidth;
+    canvas.height = totalHeightPx;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.textBaseline = 'top';
+
+    let y = topPad;
+    ctx.font = titleFont;
+    ctx.fillStyle = '#0f4e94';
+    ctx.fillText(SPECIAL_NOTES_TITLE, leftPad, y);
+    y += titleLineHeight;
+
+    prepared.forEach((item, idx) => {
+      ctx.font = numFont;
+      ctx.fillStyle = '#0f4e94';
+      ctx.fillText(item.num, leftPad, y + 1);
+
+      ctx.font = siFont;
+      ctx.fillStyle = '#1e293b';
+      item.siLines.forEach((line) => {
+        ctx.fillText(line, textX, y);
+        y += siLineHeight;
+      });
+
+      ctx.font = enFont;
+      ctx.fillStyle = '#64748b';
+      item.enLines.forEach((line) => {
+        ctx.fillText(line, textX, y);
+        y += enLineHeight;
+      });
+
+      if (idx < prepared.length - 1) y += itemGap;
+    });
+
+    return {
+      dataUrl: canvas.toDataURL('image/png'),
+      widthMm,
+      heightMm: totalHeightPx / (PX_PER_MM * SCALE)
+    };
+  } catch (err) {
+    console.warn('Special notes canvas render skipped:', err);
+    return null;
+  }
+};
+
+const createToolRentalTermsImage = (widthMm, { dailyRate = 0, deposit = 0 } = {}) => {
+  try {
+    const PX_PER_MM = 3.7795275591;
+    const SCALE = 4;
+    const canvasWidth = Math.max(400, Math.round(widthMm * PX_PER_MM * SCALE));
+    const fontFamily = "'Nirmala UI', 'Iskoola Pota', 'Noto Sans Sinhala', 'Segoe UI', Arial, sans-serif";
+
+    const titleFont = `700 36px ${fontFamily}`;
+    const numFont = `700 30px ${fontFamily}`;
+    const bodyFont = `500 30px ${fontFamily}`;
+    const noticeFont = `700 30px ${fontFamily}`;
+
+    const rateText = dailyRate > 0 ? `${Number(dailyRate).toLocaleString()}/=` : '...............';
+    const depositText = deposit > 0 ? `${Number(deposit).toLocaleString()}/=` : '...............';
+
+    const termsItems = [
+      {
+        num: '01.',
+        text: `දිනකට / කුලිය වශයෙන් රු. ${rateText} බැගින් උපකරණ රැගෙන ගිය දිනයද, ආපසු භාර දෙන දිනයද ඇතුළුව උපකරණය ගණුදෙනුකරු / භාරකරු භාරයේ තබාගන්නා කාලය සඳහා කුලීමුදල්, උපකරණ ආපසු භාරදෙන අවස්ථාවේදී සම්පූර්ණයෙන්ම පියවීමට ගණුදෙනුකරු බැඳී සිටී.`
+      },
+      {
+        num: '02.',
+        text: 'ඔබ තබන තැන්පතු මුදල වලංගු වන්නේ දින 10 ක කාලයක් පමණි.'
+      },
+      {
+        num: '03.',
+        text: 'උපකරණ ගණුදෙනුකරු භාරයට ගත් පසු අප ආයතනයට භාරගන්නා අවස්ථාව දක්වා උපකරණයට සිදුවන හානි සඳහා ගණුදෙනුකරු වගකීමට බැඳී සිටී.'
+      },
+      {
+        num: '04.',
+        text: 'යම් ආකාරයකින් උපකරණය නැති වුවහොත් ඒ සඳහා නව උපකරණයක් සැපයීමට හෝ නව උපකරණයේ මිලට සමාන මුදලක් සමාගමට ගෙවීමට ගණුදෙනුකරු බැඳී සිටී.'
+      },
+      {
+        num: '05.',
+        text: `උපකරණය රැගෙනයාමේදී මූලික තැන්පතු මුදල ලෙස රු. ${depositText} ක මුදලක් ගෙවා රිසිට් පතක් ලබා ගත යුතු අතර යන්ත්‍රය ආපසු භාරදෙන අවස්ථාවේදී එය ආයතනයට ඉදිරිපත් කළ යුතුය. (තැන්පත් මුදලින් කුලී සඳහා අඩු කර ගත් පසු ඉතිරි මුදලක් වේ නම් එය ආපසු ගෙවීමේදී තැන්පතු මුදල දුන් තැනැත්තා රිසිට්පත ඉදිරිපත් නොකරන අවස්ථා වලදී ගෙවීම් ප්‍රතික්ෂේප කරනු ලැබේ.)`
+      }
+    ];
+
+    const noticeLinesGroup1 = [
+      'කුලියට ගෙනයන',
+      'උපකරණ',
+      'පෙ.ව 8.30ට පෙර',
+      'භාර දෙන්න.'
+    ];
+    const noticeLinesGroup2 = [
+      'ඉන්පසු භාරදෙන',
+      'උපකරණ සඳහා',
+      'එදිනටත්',
+      'අය කිරීමට',
+      'සිදුවනු ඇත.'
+    ];
+
+    const topPad = 20;
+    const bottomPad = 18;
+    const leftPad = 8;
+    const numX = leftPad;
+    const textX = leftPad + 58;
+    const rightBoxWidth = Math.round(canvasWidth * 0.27);
+    const colGap = 48;
+    const leftColEnd = canvasWidth - rightBoxWidth - colGap;
+    const textMaxWidth = leftColEnd - textX;
+
+    const titleLineHeight = 56;
+    const bodyLineHeight = 40;
+    const itemGap = 13;
+
+    const measureCanvas = document.createElement('canvas');
+    const mCtx = measureCanvas.getContext('2d');
+    if (!mCtx) return null;
+
+    mCtx.font = bodyFont;
+    const prepared = termsItems.map((it) => ({
+      num: it.num,
+      lines: wrapCanvasLines(mCtx, it.text, textMaxWidth)
+    }));
+
+    let leftHeight = topPad + titleLineHeight;
+    prepared.forEach((it, idx) => {
+      leftHeight += it.lines.length * bodyLineHeight;
+      if (idx < prepared.length - 1) leftHeight += itemGap;
+    });
+    leftHeight += bottomPad;
+
+    const noticeLineHeight = 41;
+    const noticeInnerPadY = 34;
+    const noticeMinHeight =
+      noticeInnerPadY * 2 +
+      noticeLinesGroup1.length * noticeLineHeight +
+      26 +
+      noticeLinesGroup2.length * noticeLineHeight;
+
+    const totalHeightPx = Math.max(leftHeight, noticeMinHeight + topPad + bottomPad);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = canvasWidth;
+    canvas.height = totalHeightPx;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.textBaseline = 'top';
+
+    // Left Column: Title + 01..05
+    let y = topPad;
+    ctx.font = titleFont;
+    ctx.fillStyle = '#0f4e94';
+    ctx.fillText('කුලී කොන්දේසි  /  RENTAL TERMS & CONDITIONS', leftPad, y);
+    y += titleLineHeight - 10;
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(leftPad, y);
+    ctx.lineTo(leftColEnd, y);
+    ctx.stroke();
+    y += 14;
+
+    prepared.forEach((it, idx) => {
+      ctx.font = numFont;
+      ctx.fillStyle = '#0f4e94';
+      ctx.fillText(it.num, numX, y);
+
+      ctx.font = bodyFont;
+      ctx.fillStyle = '#1e293b';
+      it.lines.forEach((line) => {
+        ctx.fillText(line, textX, y);
+        y += bodyLineHeight;
+      });
+      if (idx < prepared.length - 1) y += itemGap;
+    });
+
+    // Right Column: Rounded 8:30 AM Return Notice Box
+    const boxX = canvasWidth - rightBoxWidth - 8;
+    const boxW = rightBoxWidth;
+    const boxH = Math.min(totalHeightPx - topPad - bottomPad, Math.max(noticeMinHeight, totalHeightPx - topPad - bottomPad - 12));
+    const boxY = Math.round((totalHeightPx - boxH) / 2);
+    const radius = 28;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(boxX + radius, boxY);
+    ctx.lineTo(boxX + boxW - radius, boxY);
+    ctx.quadraticCurveTo(boxX + boxW, boxY, boxX + boxW, boxY + radius);
+    ctx.lineTo(boxX + boxW, boxY + boxH - radius);
+    ctx.quadraticCurveTo(boxX + boxW, boxY + boxH, boxX + boxW - radius, boxY + boxH);
+    ctx.lineTo(boxX + radius, boxY + boxH);
+    ctx.quadraticCurveTo(boxX, boxY + boxH, boxX, boxY + boxH - radius);
+    ctx.lineTo(boxX, boxY + radius);
+    ctx.quadraticCurveTo(boxX, boxY, boxX + radius, boxY);
+    ctx.closePath();
+    ctx.fillStyle = '#eff6ff';
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#0f4e94';
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.font = noticeFont;
+    ctx.textAlign = 'center';
+    const centerX = boxX + boxW / 2;
+    const contentH =
+      noticeLinesGroup1.length * noticeLineHeight +
+      26 +
+      noticeLinesGroup2.length * noticeLineHeight;
+    let ny = boxY + Math.round((boxH - contentH) / 2);
+
+    ctx.fillStyle = '#0f4e94';
+    noticeLinesGroup1.forEach((line) => {
+      ctx.fillText(line, centerX, ny);
+      ny += noticeLineHeight;
+    });
+
+    ctx.strokeStyle = '#bfdbfe';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(boxX + 48, ny + 11);
+    ctx.lineTo(boxX + boxW - 48, ny + 11);
+    ctx.stroke();
+
+    ny += 26;
+    ctx.fillStyle = '#1e293b';
+    noticeLinesGroup2.forEach((line) => {
+      ctx.fillText(line, centerX, ny);
+      ny += noticeLineHeight;
+    });
+    ctx.textAlign = 'left';
+
+    return {
+      dataUrl: canvas.toDataURL('image/png'),
+      widthMm,
+      heightMm: totalHeightPx / (PX_PER_MM * SCALE)
+    };
+  } catch (err) {
+    console.warn('Tool rental terms canvas render skipped:', err);
+    return null;
+  }
+};
+
+const drawToolRentalTermsBox = (doc, { startY, pageHeight, pageWidth, dailyRate, deposit }) => {
+  const termsImg = createToolRentalTermsImage(pageWidth - 34, { dailyRate, deposit });
+  if (!termsImg) return startY;
+
+  const boxHeight = termsImg.heightMm + 6;
+  let y = startY;
+  if (y + boxHeight > pageHeight - 40) {
+    doc.addPage();
+    y = 20;
+  }
+
+  doc.setFillColor(...THEME.light);
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(15, y, pageWidth - 30, boxHeight, 2.5, 2.5, 'FD');
+  doc.addImage(termsImg.dataUrl, 'PNG', 17, y + 3, termsImg.widthMm, termsImg.heightMm);
+  return y + boxHeight;
+};
+
+const drawRentalServiceDetailsBox = (doc, { startSummaryY, summaryEndY, leftBoxX, leftBoxWidth, entries, includeSalesNotes = false }) => {
+  const valueOffsetX = 20;
+  const preparedEntries = entries.map((entry) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    const lines = entry.multiline
+      ? doc.splitTextToSize(entry.value, leftBoxWidth - valueOffsetX - 5).slice(0, entry.maxLines || 4)
+      : [entry.value];
+    return { ...entry, lines };
+  });
+
+  const entriesHeight = preparedEntries.reduce(
+    (sum, e) => sum + (e.multiline ? Math.max(4.5, e.lines.length * 4 + 0.8) : 4.5),
+    0
+  );
+
+  const specialImg = includeSalesNotes ? createSpecialNotesImage(leftBoxWidth - 8) : null;
+  const specialHeight = includeSalesNotes
+    ? (specialImg ? specialImg.heightMm + (preparedEntries.length > 0 ? 4.5 : 1) : 12)
+    : 10;
+  const neededLeftHeight = 12 + entriesHeight + specialHeight + 3;
+  const boxHeight = Math.max(summaryEndY - startSummaryY, neededLeftHeight, 38);
+
+  doc.setFillColor(...THEME.light);
+  doc.setDrawColor(226, 232, 240);
+  doc.roundedRect(leftBoxX, startSummaryY, leftBoxWidth, boxHeight, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(...THEME.primary);
+  doc.text('RENTAL & SERVICE DETAILS', leftBoxX + 4.5, startSummaryY + 6.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...THEME.text);
+
+  let noteY = startSummaryY + 12;
+  preparedEntries.forEach((entry) => {
+    doc.setFont('helvetica', 'bold');
+    doc.text(entry.label, leftBoxX + 4.5, noteY);
+    doc.setFont('helvetica', 'normal');
+    const usedH = drawSmartPdfText(doc, entry.value, leftBoxX + valueOffsetX, noteY, {
+      maxWidth: leftBoxWidth - valueOffsetX - 5,
+      fontSize: 7.5
+    });
+    noteY += Math.max(4.5, usedH + 0.8);
+  });
+
+  if (includeSalesNotes) {
+    if (specialImg) {
+      if (preparedEntries.length > 0) {
+        doc.setDrawColor(203, 213, 225);
+        doc.setLineWidth(0.25);
+        doc.line(leftBoxX + 4.5, noteY + 0.5, leftBoxX + leftBoxWidth - 4.5, noteY + 0.5);
+        noteY += 3;
+      }
+      doc.addImage(specialImg.dataUrl, 'PNG', leftBoxX + 4, noteY, specialImg.widthMm, specialImg.heightMm);
+    } else {
+      doc.setFont('helvetica', 'italic');
+      doc.setTextColor(100, 116, 139);
+      doc.text('Special Notes:', leftBoxX + 5, noteY);
+      doc.text('1. Goods once sold will not be taken back or refunded.', leftBoxX + 5, noteY + 4);
+      doc.text('2. Items exchanged within 3 days with this bill only.', leftBoxX + 5, noteY + 8);
+      doc.text('3. Used or damaged items will not be exchanged.', leftBoxX + 5, noteY + 12);
+    }
+  } else if (noteY <= startSummaryY + boxHeight - 8) {
+    doc.setFont('helvetica', 'italic');
+    doc.setTextColor(100, 116, 139);
+    doc.text('• Please verify tool condition & fuel before handover.', leftBoxX + 4.5, noteY + 1);
+    doc.text('• Refer to Rental Terms & Conditions below.', leftBoxX + 4.5, noteY + 5.5);
+  }
+
+  return Math.max(summaryEndY, startSummaryY + boxHeight);
 };
 
 // Helper for positioning between tables
@@ -84,7 +484,7 @@ const drawFooter = (doc, settings = COMPANY_DETAILS, pageNumber = 1, totalPages 
     ? settings.phones
     : (settings.phone ? [settings.phone] : COMPANY_DETAILS.phones)
   ).filter(Boolean);
-  const phoneLine1 = rawPhones.slice(0, 2).join('   |   ') || '+94 777 782 015';
+  const phoneLine1 = rawPhones.slice(0, 2).join('   |   ') || COMPANY_DETAILS.phones[0];
   const phoneLine2 = rawPhones.slice(2, 4).join('   |   ');
   doc.text(phoneLine1, 15, textY + 4.5);
   if (phoneLine2) doc.text(phoneLine2, 15, textY + 8.5);
@@ -96,8 +496,8 @@ const drawFooter = (doc, settings = COMPANY_DETAILS, pageNumber = 1, totalPages 
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...THEME.text);
-  doc.text(settings.email || COMPANY_DETAILS.email || 'sampathperera253@gmail.com', 77, textY + 4.5);
-  doc.text(`Business Reg: ${settings.regNo || COMPANY_DETAILS.regNo || '73330'}`, 77, textY + 8.5);
+  doc.text(settings.email || COMPANY_DETAILS.email, 77, textY + 4.5);
+  doc.text(`Business Reg: ${settings.regNo || COMPANY_DETAILS.regNo}`, 77, textY + 8.5);
 
   // Column 3: Store Location (x = 139, width = 56)
   doc.setFont('helvetica', 'bold');
@@ -106,14 +506,15 @@ const drawFooter = (doc, settings = COMPANY_DETAILS, pageNumber = 1, totalPages 
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...THEME.text);
-  const addr = doc.splitTextToSize(settings.address || COMPANY_DETAILS.address || 'No. 241, Rajamaha Vihara Rd, Mirihana, Kotte.', 56);
+  const addr = doc.splitTextToSize(settings.address || COMPANY_DETAILS.address, 56);
   doc.text(addr, 139, textY + 4.5, { lineHeightFactor: 1.15 });
 
   // Bottom Sub-bar: Centered company credit & Page number
   const bottomY = pageHeight - 7;
   doc.setFontSize(6.5);
   doc.setTextColor(148, 163, 184);
-  doc.text(`Computer Generated Invoice • ${settings.companyName || COMPANY_DETAILS.name} • Mirihana, Kotte`, 15, bottomY);
+  const subBarAddress = settings.address || COMPANY_DETAILS.address;
+  doc.text(`Computer Generated Invoice • ${settings.companyName || COMPANY_DETAILS.name}${subBarAddress ? ` • ${subBarAddress}` : ''}`, 15, bottomY);
   doc.text(`Page ${pageNumber} of ${totalPages}`, pageWidth - 15, bottomY, { align: 'right' });
 };
 
@@ -125,7 +526,7 @@ const drawContactHeader = (doc, settings, pageWidth) => {
   ).filter(Boolean);
   
   // Format phones cleanly in pairs to prevent trailing pipes and awkward wrapping
-  const phoneLine1 = rawPhones.slice(0, 2).join('   |   ') || '+94 777 782 015';
+  const phoneLine1 = rawPhones.slice(0, 2).join('   |   ') || COMPANY_DETAILS.phones[0];
   const phoneLine2 = rawPhones.slice(2, 4).join('   |   ');
 
   doc.setFontSize(8.5);
@@ -144,9 +545,17 @@ const drawContactHeader = (doc, settings, pageWidth) => {
     doc.text(phoneLine2, contactRight, lineY, { align: 'right' });
     lineY += 4.2;
   }
-  doc.text(settings.email || COMPANY_DETAILS.email || 'sampathperera253@gmail.com', contactRight, lineY, { align: 'right' });
+  doc.text(settings.email || COMPANY_DETAILS.email, contactRight, lineY, { align: 'right' });
   lineY += 4.2;
-  doc.text(settings.address || COMPANY_DETAILS.address || 'No. 241, Rajamaha Vihara Rd, Mirihana, Kotte.', contactRight, lineY, { align: 'right' });
+  const headerAddrLines = doc.splitTextToSize(
+    settings.address || COMPANY_DETAILS.address,
+    85
+  );
+  doc.text(headerAddrLines, contactRight, lineY, { align: 'right', lineHeightFactor: 1.15 });
+  lineY += headerAddrLines.length * 4;
+  if (settings.regNo || COMPANY_DETAILS.regNo) {
+    doc.text(`Reg: ${settings.regNo || COMPANY_DETAILS.regNo}`, contactRight, lineY, { align: 'right' });
+  }
 };
 
 const safeDate = (d) => {
@@ -214,8 +623,14 @@ export const generateInvoicePDF = async (invoice, mode = 'download') => {
       console.warn("Logo skipped or format invalid", e);
     }
 
+    const isSoldOnly =
+      (!invoice.items || invoice.items.length === 0) &&
+      (!invoice.accessories || invoice.accessories.length === 0) &&
+      Array.isArray(invoice.soldItems) &&
+      invoice.soldItems.length > 0;
+
     drawContactHeader(doc, settings, pageWidth);
-    drawHeader(doc, 'Tool Rental Invoice', 'Official Receipt & Tax Invoice');
+    drawHeader(doc, isSoldOnly ? 'Sales Invoice' : 'Tool Rental Invoice', 'Official Receipt & Tax Invoice');
 
     // Invoice metadata and customer details: 2 equal-width cards
     const cardWidth = (pageWidth - 30 - 6) / 2; // 87mm
@@ -242,9 +657,11 @@ export const generateInvoicePDF = async (invoice, mode = 'download') => {
     doc.text(`Date: ${safeDate(invoice.date)}     Status: ${(invoice.status || 'DRAFT').toUpperCase()}`, 20, cardY + 19);
     
     const invoiceDays = Number(invoice.totalDays || invoice.totalUnits || 1);
-    const periodText = (invoice.pickupDate || invoice.returnDate)
-      ? `Rental Period: ${safeDate(invoice.pickupDate)} - ${safeDate(invoice.returnDate)} (${invoiceDays} Days)`
-      : `Rental Duration: ${invoiceDays} Days`;
+    const periodText = isSoldOnly
+      ? 'Type: Direct Item Sale (No Rental Days)'
+      : (invoice.pickupDate || invoice.returnDate)
+        ? `Rental Period: ${safeDate(invoice.pickupDate)} - ${safeDate(invoice.returnDate)} (${invoiceDays} Days)`
+        : `Rental Duration: ${invoiceDays} Days`;
     doc.text(periodText, 20, cardY + 24.5);
 
     // Right Card: Customer Information
@@ -256,7 +673,13 @@ export const generateInvoicePDF = async (invoice, mode = 'download') => {
 
     doc.setFontSize(9.5);
     doc.setTextColor(...THEME.text);
-    doc.text(invoice.clientName || invoice.customerName || 'VALUED CUSTOMER', rightCardX + 5, cardY + 13.5);
+    drawSmartPdfText(
+      doc,
+      invoice.clientName || invoice.customerName || 'VALUED CUSTOMER',
+      rightCardX + 5,
+      cardY + 13.5,
+      { maxWidth: cardWidth - 10, fontSize: 9.5, fontWeight: 'bold' }
+    );
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
@@ -264,8 +687,17 @@ export const generateInvoicePDF = async (invoice, mode = 'download') => {
       invoice.clientPhone || invoice.customerPhone,
       invoice.clientNic ? `NIC: ${invoice.clientNic}` : (invoice.customerNic ? `NIC: ${invoice.customerNic}` : (invoice.toolNo ? `Tool: ${invoice.toolNo}` : ''))
     ].filter(Boolean).join('   |   ');
-    doc.text(clientContact || 'No contact specified', rightCardX + 5, cardY + 19);
-    doc.text(invoice.clientAddress || invoice.customerAddress || 'Customer Site / Standard Handover', rightCardX + 5, cardY + 24.5);
+    drawSmartPdfText(doc, clientContact || 'No contact specified', rightCardX + 5, cardY + 19, {
+      maxWidth: cardWidth - 10,
+      fontSize: 7.5
+    });
+    drawSmartPdfText(
+      doc,
+      invoice.clientAddress || invoice.customerAddress || 'Customer Site / Standard Handover',
+      rightCardX + 5,
+      cardY + 24.5,
+      { maxWidth: cardWidth - 10, fontSize: 7.5 }
+    );
 
     const formatMoney = (value) => `LKR ${Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -297,7 +729,11 @@ export const generateInvoicePDF = async (invoice, mode = 'download') => {
           Number(lineTotal).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
         ]);
       });
-    } else if (invoice.toolNo) {
+    } else if (
+      invoice.toolNo &&
+      !(invoice.accessories && invoice.accessories.length > 0) &&
+      !(invoice.soldItems && invoice.soldItems.length > 0)
+    ) {
       // Legacy single-tool support
       const quantity = Number(invoice.totalUnits || invoice.quantity || 1);
       const rate = Number(invoice.dailyRate || invoice.ratePerUnit || 0);
@@ -359,10 +795,19 @@ export const generateInvoicePDF = async (invoice, mode = 'download') => {
       itemsTableData.push(['-', 'No rental items recorded', '-', '-', '-', '0.00']);
     }
 
+    const invoiceUnicodeCols = buildUnicodeAutoTableSupport(
+      itemsTableData,
+      { 0: 10, 1: 76, 2: 26, 3: 14, 4: 18, 5: 36 },
+      { fontSizePt: 8 }
+    );
+
     // Render Main Items Table
     autoTable(doc, {
       startY: cardY + cardHeight + 6,
-      head: [['#', 'ITEM / TOOL DESCRIPTION', 'RATE / DAY', 'QTY', 'DAYS', 'AMOUNT (LKR)']],
+      head: [isSoldOnly
+        ? ['#', 'ITEM DESCRIPTION', 'UNIT PRICE', 'QTY', 'DAYS', 'AMOUNT (LKR)']
+        : ['#', 'ITEM / TOOL DESCRIPTION', 'RATE / DAY', 'QTY', 'DAYS', 'AMOUNT (LKR)']
+      ],
       body: itemsTableData,
       theme: 'grid',
       headStyles: {
@@ -387,7 +832,9 @@ export const generateInvoicePDF = async (invoice, mode = 'download') => {
         4: { cellWidth: 18, halign: 'center' },
         5: { cellWidth: 36, halign: 'right', fontStyle: 'bold' }
       },
-      margin: { left: 15, right: 15, bottom: 44 }
+      margin: { left: 15, right: 15, bottom: 44 },
+      didParseCell: invoiceUnicodeCols.handleParseCell,
+      didDrawCell: invoiceUnicodeCols.handleDrawCell
     });
 
     // Summary Calculations
@@ -414,7 +861,7 @@ export const generateInvoicePDF = async (invoice, mode = 'download') => {
     let currentY = safeGetY(doc, 140);
 
     // Prevent footer collision: Add page if not enough vertical space for summary
-    if (currentY > pageHeight - 100) {
+    if (currentY > pageHeight - 110) {
       doc.addPage();
       currentY = 20;
     }
@@ -479,76 +926,86 @@ export const generateInvoicePDF = async (invoice, mode = 'download') => {
     });
 
     const summaryEndY = safeGetY(doc, startSummaryY + 45);
-    const boxHeight = Math.max(summaryEndY - startSummaryY, 38);
 
-    // Left Notes & Services Box
-    doc.setFillColor(...THEME.light);
-    doc.setDrawColor(226, 232, 240);
-    doc.roundedRect(leftBoxX, startSummaryY, leftBoxWidth, boxHeight, 2, 2, 'FD');
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(...THEME.primary);
-    doc.text('RENTAL & SERVICE DETAILS', leftBoxX + 5, startSummaryY + 7);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(...THEME.text);
-
-    let noteY = startSummaryY + 13;
-    if (invoice.fuelType && fuel > 0) {
-      doc.setFont('helvetica', 'bold');
-      doc.text('Fuel / Oil:', leftBoxX + 5, noteY);
-      doc.setFont('helvetica', 'normal');
-      doc.text(`${invoice.fuelType} supplied with machine`, leftBoxX + 24, noteY);
-      noteY += 4.5;
-    }
-    if (invoice.operatorName && labour > 0) {
-      doc.setFont('helvetica', 'bold');
-      doc.text('Labour:', leftBoxX + 5, noteY);
-      doc.setFont('helvetica', 'normal');
-      doc.text(`Assigned: ${invoice.operatorName}`, leftBoxX + 24, noteY);
-      noteY += 4.5;
-    }
-    if (deposit > 0) {
-      doc.setFont('helvetica', 'bold');
-      doc.text('Deposit:', leftBoxX + 5, noteY);
-      doc.setFont('helvetica', 'normal');
-      doc.text('Refundable upon item return inspection', leftBoxX + 24, noteY);
-      noteY += 4.5;
-    }
-
-    // Filter out redundant auto-generated summary string of tools to keep the layout clean
     const isAutoGeneratedSummary = typeof invoice.jobDescription === 'string' &&
       invoice.jobDescription.startsWith('Rental:') &&
       invoice.jobDescription.includes('Tools:');
     const cleanNotes = isAutoGeneratedSummary ? '' : (invoice.jobDescription || invoice.notes || '');
 
-    if (cleanNotes) {
+    const detailEntries = [
+      ...(invoice.fuelType && fuel > 0 ? [{ label: 'Fuel / Oil:', value: `${invoice.fuelType} supplied with machine` }] : []),
+      ...(invoice.operatorName && labour > 0 ? [{ label: 'Labour:', value: `Assigned: ${invoice.operatorName}` }] : []),
+      ...(deposit > 0 ? [{ label: 'Deposit:', value: 'Refundable upon item return inspection' }] : []),
+      ...(cleanNotes ? [{ label: 'Notes:', value: cleanNotes, multiline: true, maxLines: 3 }] : [])
+    ];
+
+    if (isSoldOnly) {
+      const sectionBottomY = drawRentalServiceDetailsBox(doc, {
+        startSummaryY,
+        summaryEndY,
+        leftBoxX,
+        leftBoxWidth,
+        entries: detailEntries,
+        includeSalesNotes: true
+      });
+
+      // Amount in Words
+      const wordsY = Math.min(sectionBottomY + 6, pageHeight - 44);
+      doc.setFontSize(8);
       doc.setFont('helvetica', 'bold');
-      doc.text('Notes:', leftBoxX + 5, noteY);
+      doc.setTextColor(...THEME.primary);
+      doc.text('AMOUNT IN WORDS:', 15, wordsY);
       doc.setFont('helvetica', 'normal');
-      const lines = doc.splitTextToSize(cleanNotes, leftBoxWidth - 29);
-      doc.text(lines, leftBoxX + 24, noteY);
-      noteY += lines.length * 4.2;
-    }
+      doc.setTextColor(...THEME.text);
+      const wordsLines = doc.splitTextToSize(amountToWords(grandTotal), pageWidth - 30);
+      doc.text(wordsLines, 15, wordsY + 4.5);
+    } else {
+      // Tool Rental Invoice: no RENTAL & SERVICE DETAILS box — show Amount in Words cleanly on left beside summary
+      let leftY = startSummaryY + 3;
+      doc.setFontSize(8);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(...THEME.primary);
+      doc.text('AMOUNT IN WORDS:', leftBoxX, leftY);
+      leftY += 4.5;
 
-    if (noteY <= startSummaryY + boxHeight - 8) {
-      doc.setFont('helvetica', 'italic');
-      doc.setTextColor(100, 116, 139);
-      doc.text('• Please verify tool condition & fuel before handover.', leftBoxX + 5, noteY + 1);
-      doc.text('• Return on time to prevent additional daily rental charges.', leftBoxX + 5, noteY + 5.5);
-    }
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(...THEME.text);
+      const leftWordsLines = doc.splitTextToSize(amountToWords(grandTotal), leftBoxWidth);
+      doc.text(leftWordsLines, leftBoxX, leftY);
+      leftY += leftWordsLines.length * 4 + 4;
 
-    // Amount in Words
-    const wordsY = Math.min(summaryEndY + 7, pageHeight - 44);
-    doc.setFontSize(8);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(...THEME.primary);
-    doc.text('AMOUNT IN WORDS:', 15, wordsY);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(...THEME.text);
-    doc.text(doc.splitTextToSize(amountToWords(grandTotal), pageWidth - 30), 15, wordsY + 4.5);
+      if (detailEntries.length > 0) {
+        doc.setFontSize(7.5);
+        detailEntries.forEach((entry) => {
+          doc.setFont('helvetica', 'bold');
+          doc.setTextColor(...THEME.primary);
+          doc.text(entry.label, leftBoxX, leftY);
+          doc.setFont('helvetica', 'normal');
+          doc.setTextColor(...THEME.text);
+          const usedH = drawSmartPdfText(doc, entry.value, leftBoxX + 18, leftY, {
+            maxWidth: leftBoxWidth - 20,
+            fontSize: 7.5
+          });
+          leftY += Math.max(4.5, usedH + 1.5);
+        });
+      }
+
+      const singleDailyRate =
+        invoice.items && invoice.items.length === 1
+          ? Number(invoice.items[0].dailyRate || invoice.items[0].ratePerUnit || 0)
+          : !invoice.items || invoice.items.length === 0
+            ? Number(invoice.dailyRate || invoice.ratePerUnit || 0)
+            : 0;
+
+      const termsStartY = Math.max(summaryEndY, leftY) + 6;
+      drawToolRentalTermsBox(doc, {
+        startY: termsStartY,
+        pageHeight,
+        pageWidth,
+        dailyRate: singleDailyRate,
+        deposit
+      });
+    }
 
     // Multi-page balanced footer on every page
     const totalPages = doc.internal.getNumberOfPages();
@@ -676,7 +1133,13 @@ export const generateQuotationPDF = async (quote, mode = 'download') => {
 
     doc.setFontSize(9.5);
     doc.setTextColor(...THEME.text);
-    doc.text(quote.clientName || 'PROSPECTIVE CUSTOMER', rightCardX + 5, cardY + 13.5);
+    drawSmartPdfText(
+      doc,
+      quote.clientName || 'PROSPECTIVE CUSTOMER',
+      rightCardX + 5,
+      cardY + 13.5,
+      { maxWidth: cardWidth - 10, fontSize: 9.5, fontWeight: 'bold' }
+    );
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
@@ -684,8 +1147,17 @@ export const generateQuotationPDF = async (quote, mode = 'download') => {
       quote.clientPhone,
       quote.clientNic ? `NIC: ${quote.clientNic}` : ''
     ].filter(Boolean).join('   |   ');
-    doc.text(clientContact || 'No contact specified', rightCardX + 5, cardY + 19);
-    doc.text(quote.clientAddress || 'Customer Site / Standard Handover', rightCardX + 5, cardY + 24.5);
+    drawSmartPdfText(doc, clientContact || 'No contact specified', rightCardX + 5, cardY + 19, {
+      maxWidth: cardWidth - 10,
+      fontSize: 7.5
+    });
+    drawSmartPdfText(
+      doc,
+      quote.clientAddress || 'Customer Site / Standard Handover',
+      rightCardX + 5,
+      cardY + 24.5,
+      { maxWidth: cardWidth - 10, fontSize: 7.5 }
+    );
 
     const formatMoney = (value) => `LKR ${Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -758,6 +1230,12 @@ export const generateQuotationPDF = async (quote, mode = 'download') => {
       itemsTableData.push(['-', 'No rental items recorded', '-', '-', '-', '0.00']);
     }
 
+    const quoteUnicodeCols = buildUnicodeAutoTableSupport(
+      itemsTableData,
+      { 0: 10, 1: 76, 2: 26, 3: 14, 4: 18, 5: 36 },
+      { fontSizePt: 8 }
+    );
+
     // Render Main Items Table
     autoTable(doc, {
       startY: cardY + cardHeight + 6,
@@ -786,7 +1264,9 @@ export const generateQuotationPDF = async (quote, mode = 'download') => {
         4: { cellWidth: 18, halign: 'center' },
         5: { cellWidth: 36, halign: 'right', fontStyle: 'bold' }
       },
-      margin: { left: 15, right: 15, bottom: 44 }
+      margin: { left: 15, right: 15, bottom: 44 },
+      didParseCell: quoteUnicodeCols.handleParseCell,
+      didDrawCell: quoteUnicodeCols.handleDrawCell
     });
 
     // Summary Calculations
@@ -815,7 +1295,7 @@ export const generateQuotationPDF = async (quote, mode = 'download') => {
     let currentY = safeGetY(doc, 140);
 
     // Prevent footer collision: Add page if not enough vertical space for summary
-    if (currentY > pageHeight - 100) {
+    if (currentY > pageHeight - 110) {
       doc.addPage();
       currentY = 20;
     }
@@ -872,72 +1352,35 @@ export const generateQuotationPDF = async (quote, mode = 'download') => {
     });
 
     const summaryEndY = safeGetY(doc, startSummaryY + 45);
-    const boxHeight = Math.max(summaryEndY - startSummaryY, 38);
-
-    // Left Notes & Services Box (RENTAL & SERVICE DETAILS)
-    doc.setFillColor(...THEME.light);
-    doc.setDrawColor(226, 232, 240);
-    doc.roundedRect(leftBoxX, startSummaryY, leftBoxWidth, boxHeight, 2, 2, 'FD');
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(...THEME.primary);
-    doc.text('RENTAL & SERVICE DETAILS', leftBoxX + 5, startSummaryY + 7);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(...THEME.text);
-
-    let noteY = startSummaryY + 13;
-    if (quote.fuelType || fuel > 0) {
-      doc.setFont('helvetica', 'bold');
-      doc.text('Fuel / Oil:', leftBoxX + 5, noteY);
-      doc.setFont('helvetica', 'normal');
-      doc.text(`${quote.fuelType || 'Engine Oil'} supplied with machine`, leftBoxX + 24, noteY);
-      noteY += 4.5;
-    }
-    if (quote.operatorName || labour > 0) {
-      doc.setFont('helvetica', 'bold');
-      doc.text('Labour:', leftBoxX + 5, noteY);
-      doc.setFont('helvetica', 'normal');
-      const opText = quote.operatorName?.startsWith('Assigned') ? quote.operatorName : `Assigned: ${quote.operatorName || 'Labour'}`;
-      doc.text(opText, leftBoxX + 24, noteY);
-      noteY += 4.5;
-    }
-    if (deposit > 0) {
-      doc.setFont('helvetica', 'bold');
-      doc.text('Deposit:', leftBoxX + 5, noteY);
-      doc.setFont('helvetica', 'normal');
-      doc.text('Refundable upon item return inspection', leftBoxX + 24, noteY);
-      noteY += 4.5;
-    }
-
     const cleanNotes = quote.termsAndConditions || '';
-    if (cleanNotes) {
-      doc.setFont('helvetica', 'bold');
-      doc.text('Terms:', leftBoxX + 5, noteY);
-      doc.setFont('helvetica', 'normal');
-      const lines = doc.splitTextToSize(cleanNotes, leftBoxWidth - 29);
-      doc.text(lines.slice(0, 3), leftBoxX + 24, noteY);
-      noteY += Math.min(lines.length, 3) * 4.2;
-    }
+    const opText = quote.operatorName?.startsWith('Assigned') ? quote.operatorName : `Assigned: ${quote.operatorName || 'Labour'}`;
 
-    if (noteY <= startSummaryY + boxHeight - 8) {
-      doc.setFont('helvetica', 'italic');
-      doc.setTextColor(100, 116, 139);
-      doc.text('• Please verify tool condition & fuel before handover.', leftBoxX + 5, noteY + 1);
-      doc.text('• Return on time to prevent additional daily rental charges.', leftBoxX + 5, noteY + 5.5);
-    }
+    const detailEntries = [
+      ...(quote.fuelType || fuel > 0 ? [{ label: 'Fuel / Oil:', value: `${quote.fuelType || 'Engine Oil'} supplied with machine` }] : []),
+      ...(quote.operatorName || labour > 0 ? [{ label: 'Labour:', value: opText }] : []),
+      ...(deposit > 0 ? [{ label: 'Deposit:', value: 'Refundable upon item return inspection' }] : []),
+      ...(cleanNotes ? [{ label: 'Terms:', value: cleanNotes, multiline: true, maxLines: 3 }] : [])
+    ];
+
+    const sectionBottomY = drawRentalServiceDetailsBox(doc, {
+      startSummaryY,
+      summaryEndY,
+      leftBoxX,
+      leftBoxWidth,
+      entries: detailEntries,
+      includeSalesNotes: false
+    });
 
     // Amount in Words
-    const wordsY = Math.min(summaryEndY + 7, pageHeight - 44);
+    const wordsY = Math.min(sectionBottomY + 6, pageHeight - 44);
     doc.setFontSize(8);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(...THEME.primary);
     doc.text('AMOUNT IN WORDS:', 15, wordsY);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(...THEME.text);
-    doc.text(doc.splitTextToSize(amountToWords(grandTotal), pageWidth - 30), 15, wordsY + 4.5);
+    const wordsLines = doc.splitTextToSize(amountToWords(grandTotal), pageWidth - 30);
+    doc.text(wordsLines, 15, wordsY + 4.5);
 
     // Multi-page balanced footer on every page
     const totalPages = doc.internal.getNumberOfPages();

@@ -24,6 +24,7 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
   const [fetchingHistory, setFetchingHistory] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [paymentMode, setPaymentMode] = useState('lumpSum'); // 'lumpSum' (overall amount) or 'itemByItem' (per tool)
+  const [billMode, setBillMode] = useState('single'); // 'single' (1 combined invoice) or 'separate' (1 invoice per item)
   
   const MONEY_FIELDS = ['discount', 'transportCharge', 'fuelCharge', 'labourCharge', 'deposit', 'advancePayment'];
 
@@ -199,18 +200,34 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
         let tools = Array.isArray(allRes.data) ? allRes.data : (allRes.data?.tools || []);
 
         const blocked = ['Maintenance', 'Repair', 'Maintaining', 'Under Repair', 'Unavailable'];
-        tools = tools.filter(t => !blocked.includes(t.status));
+        const inventoryTools = tools.filter(t => !blocked.includes(t.status));
+        const inStockTools = inventoryTools.filter(t => Number(t.stock ?? 0) > 0);
 
         if (formData.pickupDate && formData.returnDate) {
           try {
             const availRes = await bookingAPI.getAvailableTools(formData.pickupDate, formData.returnDate);
             const avail = Array.isArray(availRes.data) ? availRes.data : [];
             if (avail.length > 0) {
-              tools = avail;
+              // Merge any in-stock tools from inventory that may have active multi-unit bookings
+              const mergedMap = new Map();
+              avail.forEach((t) => mergedMap.set(String(t._id), t));
+              inStockTools.forEach((t) => {
+                if (!mergedMap.has(String(t._id))) {
+                  mergedMap.set(String(t._id), t);
+                }
+              });
+              tools = Array.from(mergedMap.values()).sort((a, b) =>
+                String(a.number || '').localeCompare(String(b.number || ''))
+              );
+            } else {
+              tools = inStockTools.length > 0 ? inStockTools : inventoryTools;
             }
           } catch (availErr) {
             console.warn('Available-tools API failed, using full inventory:', availErr.message);
+            tools = inStockTools.length > 0 ? inStockTools : inventoryTools;
           }
+        } else {
+          tools = inStockTools.length > 0 ? inStockTools : inventoryTools;
         }
 
         if (tools.length === 0) {
@@ -592,6 +609,15 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
     setFormData({ ...formData, bookingAccessories: newAccs });
   };
 
+  const handleAccPaidChange = (index, amountPaid) => {
+    const newAccs = [...formData.bookingAccessories];
+    newAccs[index] = {
+      ...newAccs[index],
+      amountPaid: amountPaid === '' ? '' : Math.max(0, Number(amountPaid))
+    };
+    setFormData({ ...formData, bookingAccessories: newAccs });
+  };
+
   const handleIdPhotoChange = (e, field) => {
     const file = e.target.files[0];
     if (file) {
@@ -611,14 +637,24 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
     e.preventDefault();
     if (isSubmitting) return;
     try {
-      if (!formData.pickupDate) {
-        toast.warning('Pickup Date is required.');
+      const hasTools = formData.items.length > 0;
+      const hasAccessories = formData.bookingAccessories.length > 0;
+      const hasSoldItems = (formData.soldItems || []).length > 0;
+      const isSoldOnlySubmit = !hasTools && !hasAccessories && hasSoldItems;
+      if (!hasTools && !hasAccessories && !hasSoldItems) {
+        toast.warning('Please select at least one tool or accessory.');
         return;
       }
-      if (!formData.returnDate) {
+
+      if (!formData.pickupDate) {
+        toast.warning(isSoldOnlySubmit ? 'Sale Date is required.' : 'Pickup Date is required.');
+        return;
+      }
+      if (!isSoldOnlySubmit && !formData.returnDate) {
         toast.warning('Return Date is required.');
         return;
       }
+
       if (!formData.clientName || formData.clientName.trim() === '') {
         toast.warning('Customer Name is required.');
         return;
@@ -627,18 +663,13 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
         toast.warning('Target Bank Account is required for Bank Transfers.');
         return;
       }
-      const hasTools = formData.items.length > 0;
-      const hasAccessories = formData.bookingAccessories.length > 0;
-      const hasSoldItems = (formData.soldItems || []).length > 0;
-      if (!hasTools && !hasAccessories && !hasSoldItems) {
-        toast.warning('Please select at least one tool or accessory.');
-        return;
-      }
 
-      const calc = calculateBookingCosts(formData, totalDays);
+      const calc = calculateBookingCosts({ ...formData, paymentMode }, totalDays);
 
       const pickupDateTime = `${formData.pickupDate}T${formData.pickupTime || '09:00'}`;
-      const returnDateTime = `${formData.returnDate}T${formData.returnTime || '09:00'}`;
+      const returnDateTime = isSoldOnlySubmit
+        ? pickupDateTime
+        : `${formData.returnDate}T${formData.returnTime || '09:00'}`;
 
       const finalBooking = {
         ...formData,
@@ -647,7 +678,7 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
         totalAmount: calc.totalAmount,
         balanceAmount: calc.balanceAmount,
         advancePayment: calc.advance,
-        totalDays,
+        totalDays: isSoldOnlySubmit ? 0 : totalDays,
         pickupDate: pickupDateTime,
         returnDate: returnDateTime,
         securityDeposit: Number(formData.deposit) || 0,
@@ -708,11 +739,132 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
       // Sanitize ObjectIds to prevent BSON casting errors
       if (!finalBooking.accountId) delete finalBooking.accountId;
 
+      const totalEntriesCount =
+        finalBooking.items.length +
+        finalBooking.accessories.length +
+        finalBooking.soldItems.length;
+
+      let submitPayload = finalBooking;
+      if (!initialData && billMode === 'separate' && totalEntriesCount > 1) {
+        const distributed = paymentMode === 'lumpSum'
+          ? distributeLumpSumPayment(
+              calc.advance,
+              finalBooking.items,
+              finalBooking.accessories,
+              finalBooking.soldItems,
+              totalDays
+            )
+          : {
+              items: finalBooking.items,
+              accessories: finalBooking.accessories,
+              soldItems: finalBooking.soldItems
+            };
+
+        const sharedCharges = {
+          securityDeposit: finalBooking.securityDeposit,
+          transportCharge: finalBooking.transportCharge,
+          fuelCharge: finalBooking.fuelCharge,
+          fuelType: finalBooking.fuelType,
+          labourCharge: finalBooking.labourCharge,
+          operatorName: finalBooking.operatorName,
+          extraCharges: finalBooking.extraCharges,
+          discount: finalBooking.discount
+        };
+        const zeroCharges = {
+          securityDeposit: 0,
+          transportCharge: 0,
+          fuelCharge: 0,
+          fuelType: '',
+          labourCharge: 0,
+          operatorName: '',
+          extraCharges: 0,
+          discount: 0
+        };
+
+        const splitList = [];
+        const baseTemplate = {
+          ...finalBooking,
+          items: [],
+          accessories: [],
+          soldItems: []
+        };
+        delete baseTemplate.tool;
+
+        distributed.items.forEach((it) => {
+          const isFirst = splitList.length === 0;
+          const rDays = Number(it.rentalDays) || totalDays || 1;
+          const lineCost = (Number(it.dailyRate) || 0) * (Number(it.quantity) || 1) * rDays;
+          const paid = Number(it.amountPaid) || 0;
+          const entryCharges = isFirst ? sharedCharges : zeroCharges;
+          const extraNet = isFirst
+            ? (sharedCharges.transportCharge + sharedCharges.fuelCharge + sharedCharges.labourCharge + sharedCharges.extraCharges - sharedCharges.discount)
+            : 0;
+          const total = Math.max(0, lineCost + extraNet);
+          splitList.push({
+            ...baseTemplate,
+            ...entryCharges,
+            tool: it.tool,
+            items: [{ ...it, amountPaid: paid, amountDue: Math.max(0, lineCost - paid) }],
+            totalDays: rDays,
+            baseAmount: lineCost,
+            totalAmount: total,
+            advancePayment: paid,
+            balanceAmount: Math.max(0, total - paid)
+          });
+        });
+
+        distributed.accessories.forEach((acc) => {
+          const isFirst = splitList.length === 0;
+          const rDays = Number(acc.rentalDays) || totalDays || 1;
+          const lineCost = (Number(acc.price) || 0) * (Number(acc.quantity) || 1) * rDays;
+          const paid = Number(acc.amountPaid) || 0;
+          const entryCharges = isFirst ? sharedCharges : zeroCharges;
+          const extraNet = isFirst
+            ? (sharedCharges.transportCharge + sharedCharges.fuelCharge + sharedCharges.labourCharge + sharedCharges.extraCharges - sharedCharges.discount)
+            : 0;
+          const total = Math.max(0, lineCost + extraNet);
+          splitList.push({
+            ...baseTemplate,
+            ...entryCharges,
+            accessories: [{ ...acc, amountPaid: paid, amountDue: Math.max(0, lineCost - paid) }],
+            totalDays: rDays,
+            baseAmount: lineCost,
+            totalAmount: total,
+            advancePayment: paid,
+            balanceAmount: Math.max(0, total - paid)
+          });
+        });
+
+        distributed.soldItems.forEach((sold) => {
+          const isFirst = splitList.length === 0;
+          const lineCost = (Number(sold.price) || 0) * (Number(sold.quantity) || 1);
+          const paid = Number(sold.amountPaid) || 0;
+          const entryCharges = isFirst ? sharedCharges : zeroCharges;
+          const extraNet = isFirst
+            ? (sharedCharges.transportCharge + sharedCharges.fuelCharge + sharedCharges.labourCharge + sharedCharges.extraCharges - sharedCharges.discount)
+            : 0;
+          const total = Math.max(0, lineCost + extraNet);
+          splitList.push({
+            ...baseTemplate,
+            ...entryCharges,
+            returnDate: pickupDateTime,
+            soldItems: [{ ...sold, amountPaid: paid, amountDue: Math.max(0, lineCost - paid) }],
+            totalDays: 0,
+            baseAmount: lineCost,
+            totalAmount: total,
+            advancePayment: paid,
+            balanceAmount: Math.max(0, total - paid)
+          });
+        });
+
+        submitPayload = splitList;
+      }
+
       // Notify parent - parent will handle the API call
       if (onSubmit) {
         setIsSubmitting(true);
         try {
-          await onSubmit(finalBooking);
+          await onSubmit(submitPayload);
         } finally {
           setIsSubmitting(false);
         }
@@ -730,14 +882,22 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
 
           <div className="form-section">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-              <p className="form-section-title" style={{ margin: 0 }}><Calendar size={16} /> Rental Schedule</p>
+              <p className="form-section-title" style={{ margin: 0 }}>
+                <Calendar size={16} /> {formData.items.length === 0 && formData.bookingAccessories.length === 0 && (formData.soldItems || []).length > 0 ? 'Sale Date' : 'Rental Schedule'}
+              </p>
               <span style={{ fontSize: '0.75rem', color: 'var(--accent)', fontWeight: 700 }}>
-                ⚡ 24h Cycle (2h Grace Period)
+                {formData.items.length === 0 && formData.bookingAccessories.length === 0 && (formData.soldItems || []).length > 0
+                  ? 'Direct Sale — No Rental Days'
+                  : '⚡ 24h Cycle (2h Grace Period)'}
               </span>
             </div>
             <div className="form-grid-3">
               <div className="form-group">
-                <label>Pickup Date & Time *</label>
+                <label>
+                  {formData.items.length === 0 && formData.bookingAccessories.length === 0 && (formData.soldItems || []).length > 0
+                    ? 'Sale Date & Time *'
+                    : 'Pickup Date & Time *'}
+                </label>
                 <div style={{ display: 'flex', gap: '6px' }}>
                   <input
                     type="date"
@@ -754,6 +914,8 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
                   />
                 </div>
               </div>
+              {!(formData.items.length === 0 && formData.bookingAccessories.length === 0 && (formData.soldItems || []).length > 0) && (
+                <>
               <div className="form-group">
                 <label>Return Date & Time *</label>
                 <div style={{ display: 'flex', gap: '6px' }}>
@@ -814,6 +976,8 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
                   title="Total billable days (1 day = 24h from pickup)"
                 />
               </div>
+                </>
+              )}
             </div>
           </div>
 
@@ -1024,8 +1188,9 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
                       onClick={() => addToolById(t)}
                       className={`quick-add-badge${added ? ' is-added' : ''}`}
                       disabled={added}
+                      title={`${t.number}${t.model ? ` - ${t.model}` : ''} (Stock: ${t.stock ?? 0})`}
                     >
-                      <Plus size={14} strokeWidth={3} /> {t.number}
+                      <Plus size={14} strokeWidth={3} /> {t.number}{t.model ? ` - ${t.model}` : ''}
                     </button>
                   );
                 })}
@@ -1641,6 +1806,53 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
               <Hash size={16} /> Pricing & Payment
             </p>
 
+            {/* Billing Type (Single vs Separate Bills) */}
+            {!initialData && (formData.items.length + formData.bookingAccessories.length + (formData.soldItems || []).length) > 1 && (
+              <div style={{ marginBottom: '14px', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.05em', marginRight: '4px' }}>
+                  Invoice Mode:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setBillMode('single')}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: '20px',
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    border: billMode === 'single' ? '1px solid var(--accent)' : '1px solid var(--border)',
+                    background: billMode === 'single' ? 'var(--accent)' : 'var(--bg-card)',
+                    color: billMode === 'single' ? '#ffffff' : 'var(--text-main)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <FileText size={14} /> Single Combined Bill
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBillMode('separate')}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: '20px',
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    border: billMode === 'separate' ? '1px solid var(--accent)' : '1px solid var(--border)',
+                    background: billMode === 'separate' ? 'var(--accent)' : 'var(--bg-card)',
+                    color: billMode === 'separate' ? '#ffffff' : 'var(--text-main)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <Layers size={14} /> Separate Bill Per Item
+                </button>
+              </div>
+            )}
+
             {/* Payment Mode Selector Tabs */}
             <div style={{ marginBottom: '16px', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
               <span style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.05em', marginRight: '4px' }}>
@@ -1648,7 +1860,12 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
               </span>
               <button
                 type="button"
-                onClick={() => setPaymentMode('lumpSum')}
+                onClick={() => {
+                  setPaymentMode('lumpSum');
+                  if ((formData.advancePayment === '' || formData.advancePayment == null) && costs.itemLevelPaid > 0) {
+                    setFormData(prev => ({ ...prev, advancePayment: costs.itemLevelPaid }));
+                  }
+                }}
                 style={{
                   padding: '6px 14px',
                   borderRadius: '20px',
@@ -1689,6 +1906,135 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
                 <Layers size={14} /> Pay Tool by Tool (One by One)
               </button>
             </div>
+
+            {paymentMode === 'itemByItem' && (
+              <div
+                style={{
+                  marginBottom: '16px',
+                  padding: '12px 14px',
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border)',
+                  borderRadius: '10px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px'
+                }}
+              >
+                <div style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  Enter Payment Per Item
+                </div>
+
+                {formData.items.length === 0 && formData.bookingAccessories.length === 0 && (formData.soldItems || []).length === 0 ? (
+                  <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-dim)' }}>
+                    Add a tool, accessory, or sold item above to enter payments one by one.
+                  </p>
+                ) : (
+                  <>
+                    {formData.items.map((item, idx) => {
+                      const lineCost = (Number(item.dailyRate) || 0) * (Number(item.quantity) || 1) * (Number(item.rentalDays) || totalDays);
+                      const paidVal = Number(item.amountPaid) || 0;
+                      const dueVal = Math.max(0, lineCost - paidVal);
+                      return (
+                        <div key={`pay-item-${idx}`} style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr auto auto', gap: '8px', alignItems: 'center' }}>
+                          <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-main)' }}>
+                            {item.toolNumber} {item.model ? `— ${item.model}` : ''}
+                            <span style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-dim)', fontWeight: 600 }}>
+                              Total: LKR {lineCost.toLocaleString()}
+                            </span>
+                          </div>
+                          <input
+                            type="number"
+                            min="0"
+                            placeholder="Paid LKR"
+                            value={item.amountPaid === 0 || item.amountPaid === '' ? '' : item.amountPaid}
+                            onChange={(e) => handleItemChange(idx, 'amountPaid', e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
+                            style={{ height: '38px' }}
+                          />
+                          <button
+                            type="button"
+                            className="perm-action-btn"
+                            onClick={() => handleItemChange(idx, 'amountPaid', lineCost)}
+                          >
+                            Full
+                          </button>
+                          <span style={{ fontSize: '0.75rem', fontWeight: 800, color: dueVal > 0 ? 'var(--danger)' : 'var(--success)', minWidth: '82px', textAlign: 'right' }}>
+                            Due: {dueVal.toLocaleString()}
+                          </span>
+                        </div>
+                      );
+                    })}
+
+                    {formData.bookingAccessories.map((acc, idx) => {
+                      const lineCost = (Number(acc.price) || 0) * (Number(acc.quantity) || 1) * (Number(acc.rentalDays) || totalDays);
+                      const paidVal = Number(acc.amountPaid) || 0;
+                      const dueVal = Math.max(0, lineCost - paidVal);
+                      return (
+                        <div key={`pay-acc-${idx}`} style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr auto auto', gap: '8px', alignItems: 'center' }}>
+                          <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-main)' }}>
+                            {acc.name} (Accessory)
+                            <span style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-dim)', fontWeight: 600 }}>
+                              Total: LKR {lineCost.toLocaleString()}
+                            </span>
+                          </div>
+                          <input
+                            type="number"
+                            min="0"
+                            placeholder="Paid LKR"
+                            value={acc.amountPaid === 0 || acc.amountPaid === '' ? '' : acc.amountPaid}
+                            onChange={(e) => handleAccPaidChange(idx, e.target.value)}
+                            style={{ height: '38px' }}
+                          />
+                          <button
+                            type="button"
+                            className="perm-action-btn"
+                            onClick={() => handleAccPaidChange(idx, lineCost)}
+                          >
+                            Full
+                          </button>
+                          <span style={{ fontSize: '0.75rem', fontWeight: 800, color: dueVal > 0 ? 'var(--danger)' : 'var(--success)', minWidth: '82px', textAlign: 'right' }}>
+                            Due: {dueVal.toLocaleString()}
+                          </span>
+                        </div>
+                      );
+                    })}
+
+                    {(formData.soldItems || []).map((sold, idx) => {
+                      const lineCost = (Number(sold.price) || 0) * (Number(sold.quantity) || 1);
+                      const paidVal = Number(sold.amountPaid) || 0;
+                      const dueVal = Math.max(0, lineCost - paidVal);
+                      return (
+                        <div key={`pay-sold-${idx}`} style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr auto auto', gap: '8px', alignItems: 'center' }}>
+                          <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-main)' }}>
+                            {sold.toolNumber ? `${sold.toolNumber} — ` : ''}{sold.model || 'Sold Item'} (Sold)
+                            <span style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-dim)', fontWeight: 600 }}>
+                              Total: LKR {lineCost.toLocaleString()}
+                            </span>
+                          </div>
+                          <input
+                            type="number"
+                            min="0"
+                            placeholder="Paid LKR"
+                            value={sold.amountPaid === 0 || sold.amountPaid === '' ? '' : sold.amountPaid}
+                            onChange={(e) => handleSoldItemChange(idx, 'amountPaid', e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))}
+                            style={{ height: '38px' }}
+                          />
+                          <button
+                            type="button"
+                            className="perm-action-btn"
+                            onClick={() => handleSoldItemChange(idx, 'amountPaid', lineCost)}
+                          >
+                            Full
+                          </button>
+                          <span style={{ fontSize: '0.75rem', fontWeight: 800, color: dueVal > 0 ? 'var(--danger)' : 'var(--success)', minWidth: '82px', textAlign: 'right' }}>
+                            Due: {dueVal.toLocaleString()}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
+              </div>
+            )}
 
             <div className="form-grid-2">
               <div className="form-group">
@@ -1954,7 +2300,7 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
               >
                 <span>PAID</span>
                 <span style={{ color: 'var(--success)' }}>
-                  LKR {((costs.itemsPaid || 0) + (costs.accessoriesPaid || 0) + (costs.soldItemsPaid || 0)).toLocaleString()}
+                  LKR {(costs.advance || 0).toLocaleString()}
                 </span>
               </div>
 

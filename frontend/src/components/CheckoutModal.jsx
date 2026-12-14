@@ -204,8 +204,9 @@ export default function CheckoutModal({ isOpen, onClose, bookingRecord, accounts
         accountId,
       };
       await api.put(`/bookings/${bookingRecord._id}/partial-return`, payload);
+      window.dispatchEvent(new Event('raxwo_data_updated'));
       if (onComplete) onComplete();
-      toast.success('Return processed successfully.');
+      toast.success('Return processed and stock updated.');
       onClose();
     } catch (err) {
       toast.error('Failed to process. ' + (err.response?.data?.message || err.message));
@@ -221,17 +222,18 @@ export default function CheckoutModal({ isOpen, onClose, bookingRecord, accounts
     if (idx === -1) return;
     
     const copy = [...list];
-    const item = copy[idx];
+    const item = { ...copy[idx] };
     
-    if (item.selectedAction === action) {
-      item.selectedAction = null;
-      item.returningQty = 0;
-    } else {
-      item.selectedAction = action;
+    item.isReturning = true;
+    item.selectedAction = action;
+    if (!item.returningQty || item.returningQty <= 0) {
       item.returningQty = item.maxQty;
+    }
+    if (!item.date) {
       item.date = new Date().toISOString().split('T')[0];
     }
     
+    copy[idx] = item;
     setter(copy);
   };
 
@@ -362,43 +364,42 @@ export default function CheckoutModal({ isOpen, onClose, bookingRecord, accounts
             </div>
 
             {/* ─── Input Controls Grid ─── */}
-            <div className="rp-controls-grid">
-              <div className="rp-control-field" style={{ minWidth: '150px' }}>
-                <label className="rp-control-label">Return Date & Time</label>
-                <div style={{ display: 'flex', gap: '4px' }}>
-                  <input
-                    type="date"
-                    className="rp-control-input"
-                    style={{ flex: 1.4 }}
-                    value={row.date}
-                    onChange={e => {
-                      const newDate = e.target.value;
-                      if (row.dateMode === 'manual') {
-                        updateRow({ date: newDate });
-                      } else {
-                        const retDt = `${newDate}T${row.time || '12:00'}`;
-                        const autoDays = calculate24HourRentalDays(pickupDate, retDt, 2);
-                        updateRow({ date: newDate, dayCount: autoDays });
-                      }
-                    }}
-                  />
-                  <input
-                    type="time"
-                    className="rp-control-input"
-                    style={{ flex: 1 }}
-                    value={row.time || '12:00'}
-                    onChange={e => {
-                      const newTime = e.target.value;
-                      if (row.dateMode === 'manual') {
-                        updateRow({ time: newTime });
-                      } else {
-                        const retDt = `${row.date}T${newTime}`;
-                        const autoDays = calculate24HourRentalDays(pickupDate, retDt, 2);
-                        updateRow({ time: newTime, dayCount: autoDays });
-                      }
-                    }}
-                  />
-                </div>
+            <div className="rp-controls-grid rp-controls-grid--return">
+              <div className="rp-control-field">
+                <label className="rp-control-label">Return Date</label>
+                <input
+                  type="date"
+                  className="rp-control-input"
+                  value={row.date}
+                  onChange={e => {
+                    const newDate = e.target.value;
+                    if (row.dateMode === 'manual') {
+                      updateRow({ date: newDate });
+                    } else {
+                      const retDt = `${newDate}T${row.time || '12:00'}`;
+                      const autoDays = calculate24HourRentalDays(pickupDate, retDt, 2);
+                      updateRow({ date: newDate, dayCount: autoDays });
+                    }
+                  }}
+                />
+              </div>
+              <div className="rp-control-field">
+                <label className="rp-control-label">Return Time</label>
+                <input
+                  type="time"
+                  className="rp-control-input"
+                  value={row.time || '12:00'}
+                  onChange={e => {
+                    const newTime = e.target.value;
+                    if (row.dateMode === 'manual') {
+                      updateRow({ time: newTime });
+                    } else {
+                      const retDt = `${row.date}T${newTime}`;
+                      const autoDays = calculate24HourRentalDays(pickupDate, retDt, 2);
+                      updateRow({ time: newTime, dayCount: autoDays });
+                    }
+                  }}
+                />
               </div>
               <div className="rp-control-field">
                 <label className="rp-control-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -505,7 +506,7 @@ export default function CheckoutModal({ isOpen, onClose, bookingRecord, accounts
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={`Return & Pay — ${bookingRecord.invoiceNo || bookingRecord.bookingId || 'Booking'}`}>
+    <Modal isOpen={isOpen} onClose={onClose} title={`Return & Pay — ${bookingRecord.invoiceNo || bookingRecord.bookingId || 'Booking'}`} wide>
       <div className="rp-modal-body">
 
         {/* ── Booking date strip ── */}

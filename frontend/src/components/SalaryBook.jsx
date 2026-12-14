@@ -201,7 +201,7 @@ const SalaryBook = () => {
       </div>
 
       <div className="tab-switcher">
-        {['Technician', 'Operator', 'Helper', 'Manager', 'Mechanic', 'Admin', 'Other'].map(tab => (
+        {['Technician', 'Operator', 'Helper', 'Cashier', 'Manager', 'Mechanic', 'Admin', 'Other'].map(tab => (
           <button key={tab} className={activeTab === tab ? 'active-tab' : ''} onClick={() => setActiveTab(tab)}>{tab.toUpperCase()}S</button>
         ))}
         <button className={activeTab === 'Advances' ? 'active-tab' : ''} onClick={() => setActiveTab('Advances')}>ADVANCES</button>

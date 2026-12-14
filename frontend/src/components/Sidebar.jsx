@@ -1,4 +1,6 @@
 import React from 'react';
+import { hasTabPermission } from '../utils/permissions';
+import logoUrl from '../logo.png';
 import { 
   LayoutDashboard, 
   Users, 
@@ -18,11 +20,14 @@ import {
   Clock,
   Settings as SettingsIcon,
   ChevronDown,
-  ChevronRight
+  ChevronRight,
+  Briefcase,
+  CalendarCheck,
+  BarChart2
 } from 'lucide-react';
 import './Sidebar.css';
 
-const Sidebar = ({ activeTab, setActiveTab, handleLogout, role, userName, isOpen, isCollapsed, onClose, onToggleCollapse, appSettings }) => {
+const Sidebar = ({ activeTab, setActiveTab, handleLogout, role, permissions, userName, userAvatar, onOpenProfile, isOpen, isCollapsed, onClose, onToggleCollapse, appSettings }) => {
   const menuCategories = [
     {
       title: 'Operations',
@@ -40,6 +45,7 @@ const Sidebar = ({ activeTab, setActiveTab, handleLogout, role, userName, isOpen
       items: [
         { id: 'inventory',  label: 'Combined Inventory', icon: Package },
         { id: 'compliance', label: 'Service & Maint.',   icon: Wrench },
+        { id: 'ownerUse',   label: 'Owner Tool Use',     icon: Briefcase },
       ]
     },
     {
@@ -58,9 +64,11 @@ const Sidebar = ({ activeTab, setActiveTab, handleLogout, role, userName, isOpen
       title: 'Staff & CRM',
       collapsible: true,
       items: [
-        { id: 'employees',  label: 'Our Team',           icon: UserCircle },
-        { id: 'salaries',   label: 'Staff Salaries',     icon: Contact },
-        { id: 'clients',    label: 'Customer List',      icon: Users },
+        { id: 'employees',        label: 'Our Team',           icon: UserCircle },
+        { id: 'attendance',       label: 'Staff Attendance',   icon: CalendarCheck },
+        { id: 'attendanceReport', label: 'Attendance Report',  icon: BarChart2 },
+        { id: 'salaries',         label: 'Staff Salaries',     icon: Contact },
+        { id: 'clients',          label: 'Customer List',      icon: Users },
       ]
     },
     {
@@ -89,39 +97,41 @@ const Sidebar = ({ activeTab, setActiveTab, handleLogout, role, userName, isOpen
 
   const filteredCategories = menuCategories.map(cat => ({
     ...cat,
-    items: cat.items.filter(item => {
-      if (role !== 'Admin' && role !== 'Manager') {
-        return ['dashboard', 'bookings', 'inventory', 'compliance'].includes(item.id);
-      }
-      return true;
-    })
+    items: cat.items.filter(item => hasTabPermission(role, permissions, item.id))
   })).filter(cat => cat.items.length > 0);
 
   return (
     <div className={`sidebar ${isOpen ? 'open' : ''} ${isCollapsed ? 'collapsed' : ''}`}>
       <div className="sidebar-logo">
         <div className="logo-row">
-          {appSettings?.logo ? (
-            <img src={appSettings.logo} alt="Logo" className="raxwo-logo-img" />
-          ) : (
-            <div className="placeholder-logo"><Package size={24} /></div>
-          )}
+          <img src={appSettings?.logo || logoUrl} alt="Logo" className="raxwo-logo-img" />
           <button className="sidebar-close-btn" onClick={onClose}>
             <X size={20} />
           </button>
         </div>
         {!isCollapsed && (
           <div className="logo-text">
-            <span className="logo-subtitle">{appSettings?.companyName || 'LION TOOLS'}</span>
+            <span className="logo-subtitle">{appSettings?.companyName || 'LIONS ENGINEERING & TOOL CENTER'}</span>
           </div>
         )}
       </div>
       
       {!isCollapsed && (
         <div className="sidebar-user-section">
-          <div className="user-profile-glass">
+          <div
+            className="user-profile-glass"
+            onClick={onOpenProfile}
+            style={{ cursor: onOpenProfile ? 'pointer' : 'default' }}
+            title="Edit Profile & Branding"
+          >
             <div className="avatar-wrapper">
-               <div className="profile-initials">{(userName || 'A')[0].toUpperCase()}</div>
+               <div className="profile-initials">
+                 {userAvatar ? (
+                   <img src={userAvatar} alt={userName || 'Admin'} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '10px', display: 'block' }} />
+                 ) : (
+                   (userName || 'A')[0].toUpperCase()
+                 )}
+               </div>
                <div className="online-indicator"></div>
             </div>
             <div className="profile-info">
@@ -137,8 +147,17 @@ const Sidebar = ({ activeTab, setActiveTab, handleLogout, role, userName, isOpen
 
       {isCollapsed && (
         <div style={{ padding: '20px 0', display: 'flex', justifyContent: 'center' }}>
-          <div className="profile-initials" style={{ width: '40px', height: '40px', fontSize: '0.9rem' }}>
-            {(userName || 'A')[0].toUpperCase()}
+          <div
+            className="profile-initials"
+            onClick={onOpenProfile}
+            title="Edit Profile & Branding"
+            style={{ width: '40px', height: '40px', fontSize: '0.9rem', cursor: onOpenProfile ? 'pointer' : 'default', overflow: 'hidden' }}
+          >
+            {userAvatar ? (
+              <img src={userAvatar} alt={userName || 'Admin'} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+            ) : (
+              (userName || 'A')[0].toUpperCase()
+            )}
           </div>
         </div>
       )}

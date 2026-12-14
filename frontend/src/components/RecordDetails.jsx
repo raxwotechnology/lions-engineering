@@ -5,6 +5,7 @@ import api, { bookingAPI } from '../services/api';
 import Modal from './Modal';
 import { toast } from '../utils/feedback';
 import { calculate24HourRentalDays } from '../utils/bookingCalculations';
+import { formatPermissionsSummary } from '../utils/permissions';
 import logoUrl from '../logo.png';
 import './RecordDetails.css';
 
@@ -29,12 +30,12 @@ const QuotationDocumentView = ({ data }) => {
   if (!data) return null;
 
   const activeLogo = settings?.logo || logoUrl;
-  const companyName = settings?.companyName || settings?.name || 'LION TOOLS';
-  const companyAddress = settings?.address || 'No. 241, Rajamaha Vihara Rd, Mirihana, Kotte.';
-  const companyEmail = settings?.email || 'sampathperera253@gmail.com';
+  const companyName = settings?.companyName || settings?.name || 'LIONS ENGINEERING & TOOL CENTER';
+  const companyAddress = settings?.address || 'No: 100/31/C/1, Weralupitiya, Avissawella.';
+  const companyEmail = settings?.email || 'lionsengineeringcompany@gmail.com';
   const companyPhones = Array.isArray(settings?.phones) && settings.phones.length > 0
     ? settings.phones
-    : (settings?.phone ? [settings.phone] : ['+94 777 782 015', '+94 773 123 073']);
+    : (settings?.phone ? [settings.phone] : ['074 1620948']);
 
   const formattedDate = data.date ? new Date(data.date).toLocaleDateString(undefined, {
     year: 'numeric',
@@ -586,7 +587,7 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
       </h4>
       <div className="detail-grid">
         {fields.map((f, i) => (
-          <div key={i} className={`detail-field ${(f.isImage || f.fullWidth) ? 'full-width' : ''}`}>
+          <div key={i} className={`detail-field ${((f.isImage && !f.sideBySide) || f.fullWidth) ? 'full-width' : ''}`}>
             <label>{f.label}</label>
             <div className="detail-value">
               {(() => {
@@ -595,20 +596,18 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
                   (data.rawData && data.rawData[f.key] !== undefined && data.rawData[f.key] !== null) ? data.rawData[f.key] :
                     data[f.key === 'tool' ? 'toolNo' : f.key === 'toolNo' ? 'tool' : f.key === 'tool' ? 'vehicle' : ''];
 
-                if (val === undefined || val === null || val === '') return '—';
-
                 if (f.isImage) {
+                  if (!val) {
+                    return <span className="detail-id-empty">Not uploaded</span>;
+                  }
                   return (
-                    <div style={{ marginTop: '10px' }}>
-                      <img
-                        src={val}
-                        alt={f.label}
-                        style={{ maxWidth: '100%', borderRadius: '8px', border: '1px solid var(--border)', cursor: 'pointer' }}
-                        onClick={() => window.open(val, '_blank')}
-                      />
+                    <div className="detail-id-preview" onClick={() => window.open(val, '_blank')} title="Click to view full size">
+                      <img src={val} alt={f.label} />
                     </div>
                   );
                 }
+
+                if (val === undefined || val === null || val === '') return '—';
 
                 const isCurrency = (f.key.toLowerCase().includes('salary') || f.key.toLowerCase().includes('premium') || f.key.toLowerCase().includes('rate') || f.key.toLowerCase().includes('amount') || f.key.toLowerCase().includes('fee') || f.key.toLowerCase().includes('earnings') || f.key.toLowerCase().includes('allowance') || f.key.toLowerCase().includes('pay') || f.key.toLowerCase().includes('incentive') || f.key.toLowerCase().includes('advance') || f.key.toLowerCase().includes('total') || f.key.toLowerCase().includes('cost') || f.key.toLowerCase().includes('balance')) &&
                   !f.key.toLowerCase().includes('days') &&
@@ -691,28 +690,96 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
     },
   ];
 
+  const invoiceStatusText = String(data?.status || 'Draft');
+  const invoiceStatusNorm = invoiceStatusText.trim().toLowerCase();
+
+  const renderLinePaymentBadge = (lineTotal, rawPaid, rawDue) => {
+    const total = Math.max(0, Number(lineTotal) || 0);
+    const isWholeInvoicePaid = invoiceStatusNorm === 'paid' || (Number(data?.totalAmount || 0) > 0 && Number(data?.balanceAmount ?? 1) <= 0);
+    const paid = isWholeInvoicePaid ? total : Math.max(0, Number(rawPaid) || 0);
+    const due = isWholeInvoicePaid ? 0 : (rawDue !== undefined && rawDue !== null ? Math.max(0, Number(rawDue)) : Math.max(0, total - paid));
+
+    if (due <= 0) {
+      return (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 10px', borderRadius: '999px', background: 'var(--success-soft)', color: 'var(--success)', fontSize: '0.75rem', fontWeight: 800 }}>
+          ✓ PAID (LKR {paid.toLocaleString()})
+        </span>
+      );
+    }
+    if (paid > 0) {
+      return (
+        <div style={{ display: 'inline-flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+          <span style={{ padding: '3px 9px', borderRadius: '999px', background: 'var(--success-soft)', color: 'var(--success)', fontSize: '0.75rem', fontWeight: 800 }}>
+            Paid: LKR {paid.toLocaleString()}
+          </span>
+          <span style={{ padding: '3px 9px', borderRadius: '999px', background: 'var(--danger-soft)', color: 'var(--danger)', fontSize: '0.75rem', fontWeight: 800 }}>
+            Due: LKR {due.toLocaleString()}
+          </span>
+        </div>
+      );
+    }
+    return (
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 10px', borderRadius: '999px', background: 'var(--danger-soft)', color: 'var(--danger)', fontSize: '0.75rem', fontWeight: 800 }}>
+        DUE PAY: LKR {due.toLocaleString()}
+      </span>
+    );
+  };
+
   const invoiceFields = [
     {
       title: 'Billing Details', fields: [
-        { label: 'Invoice Number', key: 'invoiceNo' },
+        { label: 'Invoice Number', key: 'invoiceNo', value: <strong style={{ color: 'var(--accent)' }}>{data?.invoiceNo || '—'}</strong> },
         { label: 'Date', key: 'date' },
-        { label: 'Client', key: 'clientName' }
+        { label: 'Client', key: 'clientName', value: <strong>{data?.clientName || '—'}</strong> },
+        { label: 'Phone', key: 'clientPhone' },
+        { label: 'NIC / Passport', key: 'clientNic' },
+        {
+          label: 'Status',
+          key: 'status',
+          value: (
+            <span className={`status-badge ${invoiceStatusNorm === 'paid' ? 'status-completed' : invoiceStatusNorm === 'cancelled' ? 'status-cancelled' : 'status-active'}`}>
+              {invoiceStatusText}
+            </span>
+          )
+        }
       ]
     },
     {
+      title: 'Identity Verification', fields: [
+        { label: 'ID Front Side', key: 'customerIdFront', isImage: true, sideBySide: true },
+        { label: 'ID Back Side', key: 'customerIdBack', isImage: true, sideBySide: true }
+      ]
+    },
+    ...((data?.items?.length > 0 || (!data?.soldItems?.length && !data?.accessories?.length)) ? [{
       title: 'Tools / Items in this Invoice', fields: [
-        ...(data?.items?.length > 0 ? data.items.map((it, idx) => ({
-          label: `Item ${idx + 1}`,
-          key: `item_${idx}`,
-          value: `${it.toolNumber} - ${it.model || it.category} (${it.totalUnits} ${it.unitType || 'Days'} @ LKR ${Number(it.dailyRate).toLocaleString()})`
-        })) : [
-          { label: 'Tool ID', key: 'toolNo' }
+        ...(data?.items?.length > 0 ? data.items.map((it, idx) => {
+          const lineTotal = (Number(it.dailyRate) || 0) * (Number(it.quantity) || 1) * (Number(it.totalUnits || it.rentalDays || data?.totalDays) || 1);
+          return {
+            label: `Item ${idx + 1}`,
+            key: `item_${idx}`,
+            fullWidth: true,
+            value: (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                <span>
+                  <strong>{it.toolNumber}</strong> - {it.model || it.category} ({it.totalUnits} {it.unitType || 'Days'} @ LKR {Number(it.dailyRate).toLocaleString()} = <strong>LKR {lineTotal.toLocaleString()}</strong>)
+                </span>
+                {renderLinePaymentBadge(lineTotal, it.amountPaid, it.amountDue)}
+              </div>
+            )
+          };
+        }) : [
+          { label: 'Tool ID', key: 'toolNo', fullWidth: true }
         ])
       ]
-    },
+    }] : []),
     {
       title: 'Job Information', fields: [
-        { label: 'Description', key: 'jobDescription' }
+        {
+          label: 'Description',
+          key: 'jobDescription',
+          fullWidth: true,
+          value: <div style={{ whiteSpace: 'pre-line' }}>{data?.jobDescription || '—'}</div>
+        }
       ]
     },
     {
@@ -722,27 +789,44 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
         { label: 'Labour Charge', key: 'labourCharge' },
         { label: 'Other Charges', key: 'otherCharges' },
         { label: 'Discount', key: 'discount' },
-        { label: 'Grand Total', key: 'totalAmount' },
-        { label: 'Advance Payment', key: 'advancePayment' },
-        { label: 'Balance Due', key: 'balanceAmount' },
-        { label: 'Status', key: 'status' }
+        { label: 'Grand Total', key: 'totalAmount', value: <strong style={{ color: 'var(--accent)', fontSize: '1.02rem' }}>LKR {Number(data?.totalAmount || 0).toLocaleString()}</strong> },
+        { label: 'Advance Payment', key: 'advancePayment', value: <strong style={{ color: 'var(--success)' }}>LKR {Number(data?.advancePayment || 0).toLocaleString()}</strong> },
+        { label: 'Balance Due', key: 'balanceAmount', value: <strong style={{ color: Number(data?.balanceAmount || 0) > 0 ? 'var(--danger)' : 'var(--success)' }}>LKR {Number(data?.balanceAmount || 0).toLocaleString()}</strong> }
       ]
     },
     ...(data?.accessories?.length > 0 ? [{
       title: 'Parts & Accessories',
-      fields: data.accessories.map((a, i) => ({
-        label: `${a.number ? `[${a.number}] ` : ''}${a.name} (x${a.quantity})`,
-        key: `acc_${i}`,
-        value: `LKR ${(a.price * a.quantity).toLocaleString()}`
-      }))
+      fields: data.accessories.map((a, i) => {
+        const lineTotal = (Number(a.price) || 0) * (Number(a.quantity) || 1) * (Number(a.rentalDays || data?.totalDays) || 1);
+        return {
+          label: `${a.number ? `[${a.number}] ` : ''}${a.name} (x${a.quantity})`,
+          key: `acc_${i}`,
+          fullWidth: true,
+          value: (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+              <strong>LKR {lineTotal.toLocaleString()}</strong>
+              {renderLinePaymentBadge(lineTotal, a.amountPaid, a.amountDue)}
+            </div>
+          )
+        };
+      })
     }] : []),
     ...(data?.soldItems?.length > 0 ? [{
       title: 'Sold Items',
-      fields: data.soldItems.map((s, i) => ({
-        label: `${s.toolNumber ? `[${s.toolNumber}] ` : ''}${s.model || 'Tool'} (x${s.quantity})`,
-        key: `sold_${i}`,
-        value: `LKR ${(s.price * s.quantity).toLocaleString()}`
-      }))
+      fields: data.soldItems.map((s, i) => {
+        const lineTotal = (Number(s.price) || 0) * (Number(s.quantity) || 1);
+        return {
+          label: `${s.toolNumber ? `[${s.toolNumber}] ` : ''}${s.model || 'Tool'} (x${s.quantity})`,
+          key: `sold_${i}`,
+          fullWidth: true,
+          value: (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+              <strong>LKR {lineTotal.toLocaleString()}</strong>
+              {renderLinePaymentBadge(lineTotal, s.amountPaid, s.amountDue)}
+            </div>
+          )
+        };
+      })
     }] : [])
   ];
 
@@ -822,7 +906,12 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
     },
     {
       title: 'System Access', fields: [
-        { label: 'Username', key: 'username' }
+        { label: 'Username', key: 'username' },
+        {
+          label: 'Website Permissions',
+          key: 'permissions',
+          value: formatPermissionsSummary(data?.permissions, data?.role)
+        }
       ]
     }
   ];
@@ -852,6 +941,8 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
     }
   ];
 
+  const toolHolders = Array.isArray(data?.activeHolders) ? data.activeHolders : [];
+
   const toolFields = [
     {
       title: 'Tool Information', fields: [
@@ -861,6 +952,59 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
         { label: 'Power Source', key: 'powerSource' },
         { label: 'Quantity', key: 'stock' },
         { label: 'Daily Rate', key: 'dailyRate' },
+      ]
+    },
+    {
+      title: 'Currently With / Taken By', fields: [
+        {
+          label: toolHolders.length > 0 ? `Active Holders (${toolHolders.length})` : 'Current Location',
+          key: 'activeHolders',
+          fullWidth: true,
+          value: toolHolders.length > 0 ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
+              {toolHolders.map((h, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '8px',
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    border: '1px solid var(--border)',
+                    background: 'var(--bg-main)'
+                  }}
+                >
+                  <div>
+                    <strong style={{ color: 'var(--text-main)' }}>
+                      {h.type === 'Owner' ? '🏢 ' : '👤 '}{h.name}
+                    </strong>
+                    <span style={{ marginLeft: '8px', fontSize: '0.78rem', color: 'var(--text-dim)', fontWeight: 600 }}>
+                      Qty: {h.qty}
+                      {h.type === 'Customer' && h.phone ? ` · ${h.phone}` : ''}
+                      {h.type === 'Customer' && h.invoiceNo ? ` · ${h.invoiceNo}` : ''}
+                      {h.type === 'Owner' && h.purpose ? ` · ${h.purpose}` : ''}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    {h.returnDate && (
+                      <span style={{ fontSize: '0.74rem', color: 'var(--text-dim)', fontWeight: 600 }}>
+                        Due: {new Date(h.returnDate).toLocaleDateString()}
+                      </span>
+                    )}
+                    <span className={`status-badge ${h.type === 'Owner' ? 'status-confirmed' : 'status-active'}`}>
+                      {h.type === 'Owner' ? 'Owner Use' : (h.status || 'Rented')}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <span style={{ color: 'var(--success)', fontWeight: 700 }}>In Warehouse (No active checkouts)</span>
+          )
+        }
       ]
     },
     {

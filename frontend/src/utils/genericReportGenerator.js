@@ -5,6 +5,7 @@ import logoUrl from '../logo.png';
 import api from '../services/api';
 import { toast } from './feedback';
 import { formatDateYMD } from './dateFormat';
+import { buildUnicodeAutoTableSupport, drawSmartPdfText } from './pdfUnicodeHelper';
 
 const THEME = {
   primary: [15, 78, 148],   // Corporate Blue
@@ -15,10 +16,11 @@ const THEME = {
 };
 
 const DEFAULT_SETTINGS = {
-  companyName: 'LION TOOLS',
-  address: 'No. 241, Rajamaha Vihara Rd, Mirihana, Kotte.',
-  phones: ['+94 777 782 015', '+94 773 123 073', '+94 707 782 015', '+94 777 778 845'],
-  email: 'sampathperera253@gmail.com'
+  companyName: 'LIONS ENGINEERING & TOOL CENTER',
+  address: 'No: 100/31/C/1, Weralupitiya, Avissawella.',
+  phones: ['074 1620948'],
+  email: 'lionsengineeringcompany@gmail.com',
+  regNo: 'WP/COL/SE/2025/00172'
 };
 
 export const getDynamicSettings = async () => {
@@ -127,7 +129,7 @@ export const generateGenericReportPDF = async (title, columns, data, orientation
       ? settings.phones.filter(Boolean)
       : (settings.phone ? [settings.phone] : DEFAULT_SETTINGS.phones);
 
-    const phoneStr = rawPhones.slice(0, 2).join('   |   ') || '+94 777 782 015';
+    const phoneStr = rawPhones.slice(0, 2).join('   |   ') || DEFAULT_SETTINGS.phones[0];
     const emailStr = settings.email || DEFAULT_SETTINGS.email;
     const addressStr = settings.address || DEFAULT_SETTINGS.address;
     const companyName = settings.companyName || DEFAULT_SETTINGS.companyName;
@@ -158,7 +160,11 @@ export const generateGenericReportPDF = async (title, columns, data, orientation
     doc.setFontSize(11);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(...THEME.text);
-    doc.text(title.toUpperCase(), 15, titleY);
+    drawSmartPdfText(doc, title.toUpperCase(), 15, titleY, {
+      maxWidth: pageWidth - 85,
+      fontSize: 11,
+      fontWeight: 'bold'
+    });
     
     doc.setFontSize(7.5);
     doc.setFont('helvetica', 'normal');
@@ -302,6 +308,11 @@ export const generateGenericReportPDF = async (title, columns, data, orientation
     else if (filteredCols.length > 7) fontSize = 7.5;
 
     const tableStartY = titleY + 6;
+    const defaultColW = Math.max(24, (pageWidth - 30) / Math.max(1, filteredCols.length));
+    const reportUnicodeCols = buildUnicodeAutoTableSupport(bodyRows, {}, {
+      fontSizePt: fontSize,
+      defaultWidthMm: defaultColW
+    });
 
     // 7. Render AutoTable
     autoTable(doc, {
@@ -325,6 +336,8 @@ export const generateGenericReportPDF = async (title, columns, data, orientation
       },
       alternateRowStyles: { fillColor: [248, 250, 252] },
       margin: { left: 15, right: 15, bottom: 20 },
+      didParseCell: reportUnicodeCols.handleParseCell,
+      didDrawCell: reportUnicodeCols.handleDrawCell,
       didDrawPage: () => {
         const totalPages = doc.internal.getNumberOfPages();
         doc.setFontSize(7.5);
