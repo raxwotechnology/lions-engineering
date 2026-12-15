@@ -150,7 +150,7 @@
 }
 
 *,*::before,*::after { margin:0; padding:0; box-sizing:border-box; }
-html,body { height:100%; width:100%; overflow-x:hidden; -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale; }
+html,body { height:100%; width:100%; overflow-x:clip; -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale; }
 * { transition:background-color var(--theme-speed),border-color var(--theme-speed),color var(--theme-speed),box-shadow var(--theme-speed); }
 img,video,canvas,svg { max-width:100%; height:auto; display:block; }
 

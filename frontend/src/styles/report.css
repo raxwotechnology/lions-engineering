@@ -26,17 +26,18 @@
 
 .control-group {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  flex: 1 1 auto;
+  flex: 1 1 480px;
   min-width: 0;
 }
 
 .select-wrapper {
   position: relative;
-  min-width: 120px;
-  flex: 0 1 auto;
+  min-width: 112px;
+  flex: 0 0 auto;
 }
 
 .select-wrapper svg {

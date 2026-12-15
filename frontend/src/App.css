@@ -1,6 +1,6 @@
 /* MAGGI TOOLS App Layout v4 */
 
-.app-layout { display:flex; min-height:100vh; width:100%; max-width:100vw; overflow-x:hidden; }
+.app-layout { display:flex; min-height:100vh; width:100%; max-width:100vw; overflow-x:clip; }
 
 .main-content {
   flex:1; margin-left:var(--sidebar-w);
@@ -8,12 +8,14 @@
   min-width:0; max-width:100%; width:100%; min-height:100vh;
   transition:margin-left var(--theme-speed) cubic-bezier(0.4,0,0.2,1);
   background:var(--bg-main);
-  overflow-x:hidden;
+  overflow-x:clip;
 }
 
 .main-header {
   height:var(--header-h);
-  background:var(--bg-side);
+  background:var(--bg-glass);
+  backdrop-filter:var(--blur);
+  -webkit-backdrop-filter:var(--blur);
   border-bottom:1px solid var(--border);
   display:flex; align-items:center; justify-content:space-between;
   padding:0 24px;
@@ -64,7 +66,7 @@
 .header-logout-btn:hover { background:var(--danger); color:#fff; box-shadow:0 4px 12px var(--danger-glow); }
 .header-logout-btn svg { width:14px!important; height:14px!important; }
 
-.content-area { flex:1; padding:28px 32px; max-width:1600px; margin:0 auto; width:100%; animation:contentFadeIn 0.3s ease; overflow-x:hidden; box-sizing:border-box; min-width:0; }
+.content-area { flex:1; padding:28px 32px; max-width:1600px; margin:0 auto; width:100%; animation:contentFadeIn 0.3s ease; overflow-x:clip; box-sizing:border-box; min-width:0; }
 @keyframes contentFadeIn { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
 
 .sidebar-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.50); backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); z-index:950; animation:fadeIn 0.2s ease; }
