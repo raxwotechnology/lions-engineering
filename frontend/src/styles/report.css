@@ -14,9 +14,10 @@
 .report-controls {
   display: flex;
   align-items: center;
-  gap: 16px;
+  justify-content: space-between;
+  gap: 14px;
   background: var(--bg-card);
-  padding: 16px 20px;
+  padding: 14px 18px;
   border-radius: var(--r-lg);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
@@ -26,14 +27,16 @@
 .control-group {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .select-wrapper {
   position: relative;
-  min-width: 160px;
+  min-width: 120px;
+  flex: 0 1 auto;
 }
 
 .select-wrapper svg {
@@ -72,11 +75,11 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .date-input-wrapper {
-  min-width: 175px;
+  min-width: 162px;
 }
 
 .report-controls input[type="date"] {
@@ -126,13 +129,16 @@
 }
 
 .report-divider {
-  flex: 1;
+  display: none;
 }
 
 .report-actions-group {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  margin-left: auto;
 }
 
 /* ── Premium Export & Refresh Buttons ── */
@@ -591,12 +597,23 @@
   .select-wrapper {
     width: 100%;
   }
-  
+
+  .date-filter-group {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .date-input-wrapper {
+    flex: 1;
+    min-width: 150px;
+  }
+
   .report-actions-group {
     flex-direction: column;
     align-items: stretch;
     width: 100%;
     margin-top: 8px;
+    margin-left: 0;
   }
   
   .report-export-group {
