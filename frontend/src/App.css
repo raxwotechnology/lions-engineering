@@ -2,11 +2,15 @@
 
 .app-layout { display:flex; min-height:100vh; width:100%; max-width:100vw; overflow-x:clip; }
 
+.app-layout.sidebar-collapsed {
+  --sidebar-w: 64px;
+}
+
 .main-content {
   flex:1; margin-left:var(--sidebar-w);
   display:flex; flex-direction:column;
-  min-width:0; max-width:100%; width:100%; min-height:100vh;
-  transition:margin-left var(--theme-speed) cubic-bezier(0.4,0,0.2,1);
+  min-width:0; max-width:100%; width:calc(100% - var(--sidebar-w)); min-height:100vh;
+  transition:margin-left var(--theme-speed) cubic-bezier(0.4,0,0.2,1), width var(--theme-speed) cubic-bezier(0.4,0,0.2,1);
   background:var(--bg-main);
   overflow-x:clip;
 }
