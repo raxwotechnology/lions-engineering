@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import api from '../services/api';
-import { Settings as SettingsIcon, Save, Image as ImageIcon, Phone, MapPin, Globe, MessageSquare, RotateCcw, Eye, FileText } from 'lucide-react';
+import logoUrl from '../logo.png';
+import { Settings as SettingsIcon, Save, Image as ImageIcon, Phone, MapPin, Globe, MessageSquare, RotateCcw, Eye, FileText, User, Upload, Trash2 } from 'lucide-react';
 import {
   DEFAULT_SMS_BOOKING_TEMPLATE,
   DEFAULT_SMS_ADVANCE_TEMPLATE,
@@ -14,7 +15,11 @@ import '../styles/books.css';
 import './Settings.css';
 import { toast } from '../utils/feedback';
 
-const Settings = ({ onSettingsUpdate }) => {
+const Settings = ({ userName, userAvatar, userRole, onSettingsUpdate, onProfileUpdate }) => {
+  const [profileName, setProfileName] = useState(
+    userName && userName !== 'null' ? userName : 'Master Admin'
+  );
+  const [profileAvatar, setProfileAvatar] = useState(userAvatar || '');
   const [settings, setSettings] = useState({
     companyName: '',
     address: '',
@@ -44,10 +49,27 @@ const Settings = ({ onSettingsUpdate }) => {
     fetchSettings();
   }, []);
 
+  useEffect(() => {
+    if (userName && userName !== 'null') {
+      setProfileName(userName);
+    }
+    if (userAvatar !== undefined) {
+      setProfileAvatar(userAvatar || '');
+    }
+  }, [userName, userAvatar]);
+
   const fetchSettings = async () => {
     try {
-      const res = await api.get('settings');
-      const data = res.data || {};
+      const [settingsRes, meRes] = await Promise.all([
+        api.get('settings'),
+        api.get('auth/me').catch(() => null)
+      ]);
+      const data = settingsRes.data || {};
+      const me = meRes?.data;
+      if (me?.name) setProfileName(me.name);
+      else if (data.adminName) setProfileName(data.adminName);
+      if (me?.avatar !== undefined) setProfileAvatar(me.avatar || '');
+      else if (data.adminAvatar !== undefined) setProfileAvatar(data.adminAvatar || '');
       setSettings({
         ...data,
         smsBookingTemplate: resolveBookingTemplate(
@@ -112,6 +134,11 @@ const Settings = ({ onSettingsUpdate }) => {
     e.preventDefault();
     setSaving(true);
     try {
+      if (!profileName.trim()) {
+        toast.error('Please enter your display name.');
+        setSaving(false);
+        return;
+      }
       const payload = {
         ...settings,
         smsBookingTemplate: (settings.smsBookingTemplate || '').trim()
@@ -123,8 +150,15 @@ const Settings = ({ onSettingsUpdate }) => {
         );
       }
       await api.put('settings', payload);
+      const profileRes = await api.put('auth/profile', {
+        name: profileName.trim(),
+        avatar: profileAvatar
+      });
+      if (onProfileUpdate && profileRes?.data) {
+        onProfileUpdate(profileRes.data);
+      }
       if (onSettingsUpdate) onSettingsUpdate();
-      toast.success('Settings updated successfully!');
+      toast.success('Profile & system settings updated successfully!');
     } catch (err) {
       toast.error('Failed to update settings: ' + (err.response?.data?.message || err.message));
     } finally {
@@ -132,15 +166,26 @@ const Settings = ({ onSettingsUpdate }) => {
     }
   };
 
-  const handleLogoChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setSettings({ ...settings, logo: reader.result });
-      };
-      reader.readAsDataURL(file);
+  const readImageAsDataUrl = (e, onLoaded) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error('Image must be under 2MB');
+      e.target.value = '';
+      return;
     }
+    const reader = new FileReader();
+    reader.onloadend = () => onLoaded(reader.result);
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleAvatarChange = (e) => {
+    readImageAsDataUrl(e, (result) => setProfileAvatar(result));
+  };
+
+  const handleLogoChange = (e) => {
+    readImageAsDataUrl(e, (result) => setSettings((prev) => ({ ...prev, logo: result })));
   };
 
   const addPhone = () => {
@@ -170,6 +215,67 @@ const Settings = ({ onSettingsUpdate }) => {
       <div className="premium-card">
         <form onSubmit={handleSave} className="hire-form">
           <div className="settings-section">
+            <h3 className="section-title"><User size={18} /> Admin Profile &amp; Identity</h3>
+            <div className="settings-media-row" style={{ marginBottom: '20px' }}>
+              <div
+                className={`logo-preview-box settings-avatar-preview ${profileAvatar ? 'has-avatar' : 'no-avatar'}`}
+              >
+                {profileAvatar ? (
+                  <img src={profileAvatar} alt={profileName || 'Admin'} />
+                ) : (
+                  (profileName || 'M')[0].toUpperCase()
+                )}
+              </div>
+              <div className="settings-media-controls">
+                <div className="settings-media-actions">
+                  <input type="file" accept="image/*" onChange={handleAvatarChange} style={{ display: 'none' }} id="profile-avatar-upload" />
+                  <label htmlFor="profile-avatar-upload" className="upload-label btn-glow">
+                    <Upload size={16} />
+                    <span>Change Photo</span>
+                  </label>
+                  {profileAvatar && (
+                    <button
+                      type="button"
+                      className="secondary-btn settings-remove-btn"
+                      onClick={() => setProfileAvatar('')}
+                    >
+                      <Trash2 size={15} />
+                      <span>Remove</span>
+                    </button>
+                  )}
+                </div>
+                <p className="upload-hint">
+                  Shown in the top bar and sidebar ({userRole || 'Admin'} · Max 2MB)
+                </p>
+              </div>
+            </div>
+            <div className="form-grid-2">
+              <div className="form-group">
+                <label>Display Name *</label>
+                <input
+                  type="text"
+                  className="premium-input"
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                  placeholder="Master Admin"
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label>Account Role</label>
+                <input
+                  type="text"
+                  className="premium-input"
+                  value={userRole || 'Admin'}
+                  disabled
+                  readOnly
+                  style={{ opacity: 0.72, cursor: 'not-allowed' }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="settings-section">
             <h3 className="section-title"><MapPin size={18} /> Basic Information</h3>
             <div className="form-grid-2">
               <div className="form-group">
@@ -195,21 +301,30 @@ const Settings = ({ onSettingsUpdate }) => {
           </div>
 
           <div className="settings-section">
-            <h3 className="section-title"><ImageIcon size={18} /> Visual Identity</h3>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '30px', flexWrap: 'wrap' }}>
-              <div className="logo-preview-box">
-                {settings.logo ? (
-                  <img src={settings.logo} alt="Logo" />
-                ) : (
-                  <ImageIcon size={40} color="var(--text-dim)" />
-                )}
+            <h3 className="section-title"><ImageIcon size={18} /> Visual Identity &amp; Company Logo</h3>
+            <div className="settings-media-row">
+              <div className="logo-preview-box settings-logo-preview">
+                <img src={settings.logo || logoUrl} alt="Company Logo" />
               </div>
-              <div>
-                <input type="file" accept="image/*" onChange={handleLogoChange} style={{ display: 'none' }} id="logo-upload" />
-                <label htmlFor="logo-upload" className="upload-label btn-glow">
-                  <ImageIcon size={18} /> Change Company Logo
-                </label>
-                <p className="upload-hint">Recommended: Square PNG or JPG (Min. 400x400)</p>
+              <div className="settings-media-controls">
+                <div className="settings-media-actions">
+                  <input type="file" accept="image/*" onChange={handleLogoChange} style={{ display: 'none' }} id="logo-upload" />
+                  <label htmlFor="logo-upload" className="upload-label btn-glow">
+                    <ImageIcon size={16} />
+                    <span>Change Company Logo</span>
+                  </label>
+                  {settings.logo && (
+                    <button
+                      type="button"
+                      className="secondary-btn settings-remove-btn"
+                      onClick={() => setSettings((prev) => ({ ...prev, logo: '' }))}
+                    >
+                      <Trash2 size={15} />
+                      <span>Reset to Default</span>
+                    </button>
+                  )}
+                </div>
+                <p className="upload-hint">Recommended: Square PNG or JPG (Min. 400x400, Max 2MB). Syncs to bills &amp; reports.</p>
               </div>
             </div>
           </div>

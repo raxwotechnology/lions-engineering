@@ -362,6 +362,21 @@ const drawToolRentalTermsBox = (doc, { startY, pageHeight, pageWidth, dailyRate,
   return y + boxHeight;
 };
 
+const drawSpecialNotesBlock = (doc, { x, y, specialImg }) => {
+  if (specialImg) {
+    doc.addImage(specialImg.dataUrl, 'PNG', x, y, specialImg.widthMm, specialImg.heightMm);
+    return specialImg.heightMm;
+  }
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(7.5);
+  doc.setTextColor(100, 116, 139);
+  doc.text('Special Notes:', x + 1, y + 3);
+  doc.text('1. Goods once sold will not be taken back or refunded.', x + 1, y + 7);
+  doc.text('2. Items exchanged within 3 days with this bill only.', x + 1, y + 11);
+  doc.text('3. Used or damaged items will not be exchanged.', x + 1, y + 15);
+  return 17;
+};
+
 const drawRentalServiceDetailsBox = (doc, { startSummaryY, summaryEndY, leftBoxX, leftBoxWidth, entries, includeSalesNotes = false }) => {
   const valueOffsetX = 20;
   const preparedEntries = entries.map((entry) => {
@@ -411,22 +426,13 @@ const drawRentalServiceDetailsBox = (doc, { startSummaryY, summaryEndY, leftBoxX
   });
 
   if (includeSalesNotes) {
-    if (specialImg) {
-      if (preparedEntries.length > 0) {
-        doc.setDrawColor(203, 213, 225);
-        doc.setLineWidth(0.25);
-        doc.line(leftBoxX + 4.5, noteY + 0.5, leftBoxX + leftBoxWidth - 4.5, noteY + 0.5);
-        noteY += 3;
-      }
-      doc.addImage(specialImg.dataUrl, 'PNG', leftBoxX + 4, noteY, specialImg.widthMm, specialImg.heightMm);
-    } else {
-      doc.setFont('helvetica', 'italic');
-      doc.setTextColor(100, 116, 139);
-      doc.text('Special Notes:', leftBoxX + 5, noteY);
-      doc.text('1. Goods once sold will not be taken back or refunded.', leftBoxX + 5, noteY + 4);
-      doc.text('2. Items exchanged within 3 days with this bill only.', leftBoxX + 5, noteY + 8);
-      doc.text('3. Used or damaged items will not be exchanged.', leftBoxX + 5, noteY + 12);
+    if (specialImg && preparedEntries.length > 0) {
+      doc.setDrawColor(203, 213, 225);
+      doc.setLineWidth(0.25);
+      doc.line(leftBoxX + 4.5, noteY + 0.5, leftBoxX + leftBoxWidth - 4.5, noteY + 0.5);
+      noteY += 3;
     }
+    drawSpecialNotesBlock(doc, { x: leftBoxX + 4, y: noteY, specialImg });
   } else if (noteY <= startSummaryY + boxHeight - 8) {
     doc.setFont('helvetica', 'italic');
     doc.setTextColor(100, 116, 139);
@@ -623,11 +629,11 @@ export const generateInvoicePDF = async (invoice, mode = 'download') => {
       console.warn("Logo skipped or format invalid", e);
     }
 
+    const hasSoldItems = Array.isArray(invoice.soldItems) && invoice.soldItems.length > 0;
     const isSoldOnly =
       (!invoice.items || invoice.items.length === 0) &&
       (!invoice.accessories || invoice.accessories.length === 0) &&
-      Array.isArray(invoice.soldItems) &&
-      invoice.soldItems.length > 0;
+      hasSoldItems;
 
     drawContactHeader(doc, settings, pageWidth);
     drawHeader(doc, isSoldOnly ? 'Sales Invoice' : 'Tool Rental Invoice', 'Official Receipt & Tax Invoice');
@@ -990,6 +996,32 @@ export const generateInvoicePDF = async (invoice, mode = 'download') => {
         });
       }
 
+      let addedSalesNotesPage = false;
+      if (hasSoldItems) {
+        const specialImg = createSpecialNotesImage(leftBoxWidth - 6);
+        const notesHeight = (specialImg ? specialImg.heightMm : 17) + 4;
+        let boxY = leftY + 2;
+        let boxX = leftBoxX;
+        let boxWidth = leftBoxWidth;
+        let imgToDraw = specialImg;
+
+        if (boxY + notesHeight > pageHeight - 40) {
+          doc.addPage();
+          addedSalesNotesPage = true;
+          boxY = 20;
+          boxWidth = pageWidth - 30;
+          imgToDraw = createSpecialNotesImage(boxWidth - 6);
+        }
+
+        const finalHeight = (imgToDraw ? imgToDraw.heightMm : 17) + 4;
+        doc.setFillColor(...THEME.light);
+        doc.setDrawColor(226, 232, 240);
+        doc.setLineWidth(0.3);
+        doc.roundedRect(boxX, boxY, boxWidth, finalHeight, 2, 2, 'FD');
+        drawSpecialNotesBlock(doc, { x: boxX + 3, y: boxY + 2, specialImg: imgToDraw });
+        leftY = boxY + finalHeight;
+      }
+
       const singleDailyRate =
         invoice.items && invoice.items.length === 1
           ? Number(invoice.items[0].dailyRate || invoice.items[0].ratePerUnit || 0)
@@ -997,7 +1029,7 @@ export const generateInvoicePDF = async (invoice, mode = 'download') => {
             ? Number(invoice.dailyRate || invoice.ratePerUnit || 0)
             : 0;
 
-      const termsStartY = Math.max(summaryEndY, leftY) + 6;
+      const termsStartY = (addedSalesNotesPage ? leftY : Math.max(summaryEndY, leftY)) + 5;
       drawToolRentalTermsBox(doc, {
         startY: termsStartY,
         pageHeight,

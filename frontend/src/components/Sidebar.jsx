@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import './Sidebar.css';
 
-const Sidebar = ({ activeTab, setActiveTab, handleLogout, role, permissions, userName, userAvatar, onOpenProfile, isOpen, isCollapsed, onClose, onToggleCollapse, appSettings }) => {
+const Sidebar = ({ activeTab, setActiveTab, handleLogout, role, permissions, userName, userAvatar, isOpen, isCollapsed, onClose, onToggleCollapse, appSettings }) => {
   const menuCategories = [
     {
       title: 'Operations',
@@ -118,12 +118,7 @@ const Sidebar = ({ activeTab, setActiveTab, handleLogout, role, permissions, use
       
       {!isCollapsed && (
         <div className="sidebar-user-section">
-          <div
-            className="user-profile-glass"
-            onClick={onOpenProfile}
-            style={{ cursor: onOpenProfile ? 'pointer' : 'default' }}
-            title="Edit Profile & Branding"
-          >
+          <div className="user-profile-glass">
             <div className="avatar-wrapper">
                <div className="profile-initials">
                  {userAvatar ? (
@@ -149,9 +144,7 @@ const Sidebar = ({ activeTab, setActiveTab, handleLogout, role, permissions, use
         <div style={{ padding: '20px 0', display: 'flex', justifyContent: 'center' }}>
           <div
             className="profile-initials"
-            onClick={onOpenProfile}
-            title="Edit Profile & Branding"
-            style={{ width: '40px', height: '40px', fontSize: '0.9rem', cursor: onOpenProfile ? 'pointer' : 'default', overflow: 'hidden' }}
+            style={{ width: '40px', height: '40px', fontSize: '0.9rem', overflow: 'hidden' }}
           >
             {userAvatar ? (
               <img src={userAvatar} alt={userName || 'Admin'} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />

@@ -10,6 +10,7 @@ export default function CheckoutModal({ isOpen, onClose, bookingRecord, accounts
   const [accRows, setAccRows] = useState([]);
   const [soldRows, setSoldRows] = useState([]);
   const [paymentAmount, setPaymentAmount] = useState('');
+  const [paymentManuallyEdited, setPaymentManuallyEdited] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('Cash');
   const [accountId, setAccountId] = useState('');
   const [loading, setLoading] = useState(false);
@@ -73,7 +74,12 @@ export default function CheckoutModal({ isOpen, onClose, bookingRecord, accounts
       setItemRows(items);
       setAccRows(accs);
       setSoldRows(solds);
-      setPaymentAmount(Number(bookingRecord.balanceAmount || bookingRecord.totalAmount || 0));
+      setPaymentManuallyEdited(false);
+      setPaymentAmount(
+        bookingRecord.balanceAmount !== undefined && bookingRecord.balanceAmount !== null
+          ? Number(bookingRecord.balanceAmount)
+          : Number(bookingRecord.totalAmount || 0)
+      );
       setPaymentMethod('Cash');
       setAccountId('');
     }
@@ -129,10 +135,26 @@ export default function CheckoutModal({ isOpen, onClose, bookingRecord, accounts
   const itemsPaidInForm = itemRows.reduce((s, r) => s + (Number(r.amountPaid) || 0), 0);
   const accsPaidInForm  = accRows.reduce((s, r) => s + (Number(r.amountPaid) || 0), 0);
   const soldsPaidInForm = soldRows.reduce((s, r) => s + (Number(r.amountPaid) || 0), 0);
+  const currentItemPaidSum = itemsPaidInForm + accsPaidInForm + soldsPaidInForm;
+
+  // Previously saved item-level payments are already included inside bookingRecord.advancePayment,
+  // so only count new per-item increases entered during this modal session.
+  const initialItemPaidSum =
+    (bookingRecord?.items || []).reduce((s, it) => s + (Number(it.amountPaid) || 0), 0) +
+    (bookingRecord?.accessories || []).reduce((s, ac) => s + (Number(ac.amountPaid) || 0), 0) +
+    (bookingRecord?.soldItems || []).reduce((s, sl) => s + (Number(sl.amountPaid) || 0), 0);
+
+  const itemPaidDelta   = Math.max(0, currentItemPaidSum - initialItemPaidSum);
   const advancePaid     = Number(bookingRecord?.advancePayment) || 0;
-  const alreadyPaid     = advancePaid + itemsPaidInForm + accsPaidInForm + soldsPaidInForm;
+  const alreadyPaid     = advancePaid + itemPaidDelta;
 
   const remainingBalance = Math.max(0, calculatedTotal - alreadyPaid);
+
+  useEffect(() => {
+    if (isOpen && bookingRecord && !paymentManuallyEdited) {
+      setPaymentAmount(remainingBalance);
+    }
+  }, [isOpen, bookingRecord, remainingBalance, paymentManuallyEdited]);
 
   // ── Submit ─────────────────────────────────────────────────
   const handleSubmit = async (overridePaymentAmount, noReturn = false) => {
@@ -656,10 +678,10 @@ export default function CheckoutModal({ isOpen, onClose, bookingRecord, accounts
               <span style={{ color: 'var(--success)', fontWeight: 600 }}>LKR {advancePaid.toLocaleString()}</span>
             </div>
           )}
-          {(itemsPaidInForm + accsPaidInForm + soldsPaidInForm) > 0 && (
+          {itemPaidDelta > 0 && (
             <div className="rp-summary-row">
               <span style={{ color: 'var(--text-dim)' }}>Collected Now</span>
-              <span style={{ color: 'var(--success)', fontWeight: 600 }}>LKR {(itemsPaidInForm + accsPaidInForm + soldsPaidInForm).toLocaleString()}</span>
+              <span style={{ color: 'var(--success)', fontWeight: 600 }}>LKR {itemPaidDelta.toLocaleString()}</span>
             </div>
           )}
           <div className="rp-summary-row">
@@ -685,7 +707,10 @@ export default function CheckoutModal({ isOpen, onClose, bookingRecord, accounts
                 type="number"
                 min="0"
                 value={paymentAmount}
-                onChange={e => setPaymentAmount(e.target.value)}
+                onChange={e => {
+                  setPaymentManuallyEdited(true);
+                  setPaymentAmount(e.target.value);
+                }}
                 placeholder={`e.g. ${remainingBalance}`}
               />
             </div>

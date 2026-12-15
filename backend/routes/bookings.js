@@ -1480,7 +1480,7 @@ router.put('/:id/partial-return', authMiddleware, async (req, res) => {
       (booking.soldItems || []).reduce((s, sl) => s + (Number(sl.amountPaid) || 0), 0);
     const itemPaidDelta = Math.max(0, newItemPaidSum - prevItemPaidSum);
 
-    if (paymentAmount !== undefined && paymentAmount !== null && paymentAmount !== '') {
+    if (Number(paymentAmount) > 0) {
       booking.advancePayment = (booking.advancePayment || 0) + Number(paymentAmount);
     } else if (itemPaidDelta > 0) {
       booking.advancePayment = (booking.advancePayment || 0) + itemPaidDelta;

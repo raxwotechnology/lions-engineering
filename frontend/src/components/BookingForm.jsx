@@ -155,7 +155,8 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
     soldItemsTotal: 0,
     itemsPaid: 0,
     accessoriesPaid: 0,
-    soldItemsPaid: 0
+    soldItemsPaid: 0,
+    advance: 0
   });
 
   useEffect(() => {
@@ -401,7 +402,8 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
       itemsPaid: calc.itemsPaid,
       accessoriesPaid: calc.accessoriesPaid,
       soldItemsPaid: calc.soldItemsPaid,
-      itemLevelPaid: calc.itemLevelPaid
+      itemLevelPaid: calc.itemLevelPaid,
+      advance: calc.advance
     });
     
     // In itemByItem mode, keep formData.advancePayment equal to the sum of item paid amounts
@@ -471,7 +473,40 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
     toast.info(`LKR ${amt.toLocaleString()} allocated across all tools.`);
   };
 
+  const sumItemLevelPaid = (items = [], accs = [], solds = []) => (
+    (items || []).reduce((s, it) => s + (Number(it.amountPaid) || 0), 0) +
+    (accs || []).reduce((s, a) => s + (Number(a.amountPaid) || 0), 0) +
+    (solds || []).reduce((s, sl) => s + (Number(sl.amountPaid) || 0), 0)
+  );
+
+  const updateWithSyncedAdvance = (buildNext) => {
+    setFormData(prev => {
+      const prevSum = sumItemLevelPaid(prev.items, prev.bookingAccessories, prev.soldItems);
+      const prevAdv = Number(prev.advancePayment) || 0;
+      const extraAdvance = Math.max(0, prevAdv - prevSum);
+      const nextPatch = buildNext(prev);
+      const nextItems = nextPatch.items ?? prev.items;
+      const nextAccs = nextPatch.bookingAccessories ?? prev.bookingAccessories;
+      const nextSolds = nextPatch.soldItems ?? prev.soldItems;
+      const nextSum = sumItemLevelPaid(nextItems, nextAccs, nextSolds);
+      const nextAdvance = nextSum + extraAdvance;
+      return {
+        ...prev,
+        ...nextPatch,
+        advancePayment: nextAdvance > 0 ? nextAdvance : ''
+      };
+    });
+  };
+
   const handleItemChange = (index, field, value) => {
+    if (field === 'amountPaid') {
+      updateWithSyncedAdvance(prev => {
+        const newItems = [...prev.items];
+        newItems[index] = { ...newItems[index], [field]: value };
+        return { items: newItems };
+      });
+      return;
+    }
     const newItems = [...formData.items];
     newItems[index] = { ...newItems[index], [field]: value };
     setFormData({ ...formData, items: newItems });
@@ -505,6 +540,14 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
   };
 
   const handleSoldItemChange = (index, field, value) => {
+    if (field === 'amountPaid') {
+      updateWithSyncedAdvance(prev => {
+        const newSold = [...prev.soldItems];
+        newSold[index] = { ...newSold[index], [field]: value };
+        return { soldItems: newSold };
+      });
+      return;
+    }
     const newSold = [...formData.soldItems];
     newSold[index] = { ...newSold[index], [field]: value };
     setFormData({ ...formData, soldItems: newSold });
@@ -523,7 +566,9 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
   };
 
   const removeSoldItem = (index) => {
-    setFormData({ ...formData, soldItems: formData.soldItems.filter((_, i) => i !== index) });
+    updateWithSyncedAdvance(prev => ({
+      soldItems: prev.soldItems.filter((_, i) => i !== index)
+    }));
   };
 
   const addTool = (toolNum) => {
@@ -559,7 +604,9 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
   };
 
   const removeItem = (index) => {
-    setFormData({ ...formData, items: formData.items.filter((_, i) => i !== index) });
+    updateWithSyncedAdvance(prev => ({
+      items: prev.items.filter((_, i) => i !== index)
+    }));
   };
 
   const addAccessory = (accIdentifier) => {
@@ -591,10 +638,9 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
   };
 
   const removeAccessory = (index) => {
-    setFormData({
-      ...formData,
-      bookingAccessories: formData.bookingAccessories.filter((_, i) => i !== index)
-    });
+    updateWithSyncedAdvance(prev => ({
+      bookingAccessories: prev.bookingAccessories.filter((_, i) => i !== index)
+    }));
   };
 
   const handleAccQtyChange = (index, qty) => {
@@ -610,12 +656,14 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
   };
 
   const handleAccPaidChange = (index, amountPaid) => {
-    const newAccs = [...formData.bookingAccessories];
-    newAccs[index] = {
-      ...newAccs[index],
-      amountPaid: amountPaid === '' ? '' : Math.max(0, Number(amountPaid))
-    };
-    setFormData({ ...formData, bookingAccessories: newAccs });
+    updateWithSyncedAdvance(prev => {
+      const newAccs = [...prev.bookingAccessories];
+      newAccs[index] = {
+        ...newAccs[index],
+        amountPaid: amountPaid === '' ? '' : Math.max(0, Number(amountPaid))
+      };
+      return { bookingAccessories: newAccs };
+    });
   };
 
   const handleIdPhotoChange = (e, field) => {
@@ -1621,11 +1669,7 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
                           min="0"
                           placeholder="0"
                           value={acc.amountPaid === 0 ? '' : acc.amountPaid}
-                          onChange={e => {
-                            const newAcc = [...formData.bookingAccessories];
-                            newAcc[index].amountPaid = e.target.value === '' ? '' : Number(e.target.value);
-                            setFormData({ ...formData, bookingAccessories: newAcc });
-                          }}
+                          onChange={e => handleAccPaidChange(index, e.target.value)}
                         />
                       </div>
 

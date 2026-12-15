@@ -31,7 +31,6 @@ import RoleSelection from './components/RoleSelection';
 import ToolRegistration from './components/ToolRegistration';
 import OwnerToolUse from './components/OwnerToolUse';
 import Settings from './components/Settings';
-import AdminProfileModal from './components/AdminProfileModal';
 import { alertDialog } from './utils/feedback';
 import './App.css';
 import './styles/Modal.css';
@@ -74,7 +73,6 @@ const App = () => {
   const userRole = localStorage.getItem('raxwo_user_role');
   const [userName, setUserName] = useState(() => localStorage.getItem('raxwo_user_name'));
   const [userAvatar, setUserAvatar] = useState(() => localStorage.getItem('raxwo_user_avatar') || '');
-  const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [userPermissions, setUserPermissions] = useState(() =>
     parseStoredPermissions(localStorage.getItem('raxwo_user_permissions'))
   );
@@ -196,7 +194,6 @@ const App = () => {
     setUserName(null);
     setUserAvatar('');
     setUserPermissions(null);
-    setProfileModalOpen(false);
     setIsAuthenticated(false);
     setSelectedRole(null);
     setActiveTab('dashboard');
@@ -249,7 +246,28 @@ const App = () => {
       case 'accounts': return <Accounts />;
       case 'cheques': return <Cheques />;
       case 'audit': return <AuditLog />;
-      case 'settings': return <Settings onSettingsUpdate={fetchSettings} />;
+      case 'settings':
+        return (
+          <Settings
+            userName={userName}
+            userAvatar={userAvatar}
+            userRole={userRole}
+            onSettingsUpdate={fetchSettings}
+            onProfileUpdate={(updated) => {
+              if (updated?.name) {
+                localStorage.setItem('raxwo_user_name', updated.name);
+                setUserName(updated.name);
+              }
+              if (updated?.avatar !== undefined) {
+                localStorage.setItem('raxwo_user_avatar', updated.avatar || '');
+                setUserAvatar(updated.avatar || '');
+              }
+              if (updated?.settings) {
+                setAppSettings(updated.settings);
+              }
+            }}
+          />
+        );
       default: return <Dashboard role={userRole} name={userName} setActiveTab={setActiveTab} />;
     }
   };
@@ -294,7 +312,6 @@ const App = () => {
         permissions={userPermissions}
         userName={userName}
         userAvatar={userAvatar}
-        onOpenProfile={() => setProfileModalOpen(true)}
         isOpen={isSidebarOpen}
         isCollapsed={isSidebarCollapsed}
         onClose={() => setIsSidebarOpen(false)}
@@ -336,12 +353,7 @@ const App = () => {
               {theme === 'light' ? <Moon size={20} /> : <Sun size={20} />}
             </button>
 
-            <button
-              type="button"
-              className="user-nav-info"
-              onClick={() => setProfileModalOpen(true)}
-              title="Open Profile & Branding"
-            >
+            <div className="user-nav-info">
               <div className="nav-avatar">
                 {userAvatar ? (
                   <img src={userAvatar} alt={userName || 'Admin'} className="nav-avatar-img" />
@@ -353,7 +365,7 @@ const App = () => {
                 <p className="user-name-text">{userName && userName !== 'null' ? userName : 'Administrator'}</p>
                 <span className="user-role-text">{userRole || 'System Access'}</span>
               </div>
-            </button>
+            </div>
           </div>
         </header>
 
@@ -485,29 +497,6 @@ const App = () => {
             </div>
           </div>
         </Modal>
-        <AdminProfileModal
-          isOpen={profileModalOpen}
-          onClose={() => setProfileModalOpen(false)}
-          userName={userName}
-          userRole={userRole}
-          userAvatar={userAvatar}
-          appSettings={appSettings}
-          onProfileSaved={(updated) => {
-            if (updated?.name) {
-              localStorage.setItem('raxwo_user_name', updated.name);
-              setUserName(updated.name);
-            }
-            if (updated?.avatar !== undefined) {
-              localStorage.setItem('raxwo_user_avatar', updated.avatar || '');
-              setUserAvatar(updated.avatar || '');
-            }
-            if (updated?.settings) {
-              setAppSettings(updated.settings);
-            } else {
-              fetchSettings();
-            }
-          }}
-        />
       </main>
     </div>
   );
