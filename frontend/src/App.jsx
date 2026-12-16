@@ -232,7 +232,7 @@ const App = () => {
       case 'tool-reg': return <ToolRegistration onComplete={() => setActiveTab('inventory')} />;
       case 'salaries': return <SalaryBook />;
       case 'payments':
-      case 'invoices': return <InvoiceBook initialTab={activeTab === 'payments' ? 'Payments' : 'Summaries'} navContext={activeTab === 'invoices' ? invoiceNavContext : null} />;
+      case 'invoices': return <InvoiceBook initialTab={activeTab === 'payments' ? 'Payments' : 'Invoices'} navContext={activeTab === 'invoices' ? invoiceNavContext : null} />;
       case 'clients': return <Clients />;
       case 'compliance': return <ComplianceBook />;
       case 'ownerUse': return <OwnerToolUse />;
@@ -303,7 +303,7 @@ const App = () => {
       <Sidebar
         activeTab={activeTab}
         setActiveTab={(tab) => {
-          if (tab === 'invoices') setInvoiceNavContext({ tab: 'Summaries', search: '', key: Date.now() });
+          if (tab === 'invoices') setInvoiceNavContext({ tab: 'Invoices', search: '', key: Date.now() });
           setActiveTab(tab);
           setIsSidebarOpen(false);
         }}

@@ -74,6 +74,8 @@ const InvoiceSchema = new mongoose.Schema({
   }],
   accountId: { type: mongoose.Schema.Types.ObjectId, ref: 'Account' },
   paymentMethod: { type: String, default: 'Cash' },
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  createdByName: { type: String },
   updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   updatedByName: { type: String }
 }, { timestamps: true });

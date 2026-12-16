@@ -44,7 +44,11 @@ async function syncToPaymentBook(invoice, { paymentReceivedNow = false } = {}) {
         accountId: invoice.accountId || existing?.accountId,
         ...(invoice.bookingId ? { bookingId: invoice.bookingId } : {}),
         invoiceId: invoice._id,
-        invoiceNo: invoice.invoiceNo
+        invoiceNo: invoice.invoiceNo,
+        createdBy: existing?.createdBy || invoice.createdBy || invoice.updatedBy,
+        createdByName: existing?.createdByName || invoice.createdByName || invoice.updatedByName || '',
+        updatedBy: invoice.updatedBy || existing?.updatedBy,
+        updatedByName: invoice.updatedByName || existing?.updatedByName || ''
     };
 
     if (existing) {
@@ -153,6 +157,8 @@ router.post('/', async (req, res) => {
     if (req.body.accountId === '') req.body.accountId = null;
     const newInvoice = new Invoice({
       ...req.body,
+      createdBy: req.user.id,
+      createdByName: req.user.name,
       updatedBy: req.user.id,
       updatedByName: req.user.name
     });

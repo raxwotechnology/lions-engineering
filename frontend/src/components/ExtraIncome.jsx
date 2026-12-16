@@ -5,6 +5,8 @@ import { extraIncomeAPI, accountAPI } from '../services/api';
 import { Download, Search, RefreshCw, PlusCircle, Wallet, Filter, FileText, Trash2 } from 'lucide-react';
 import { generateGenericReportPDF } from '../utils/genericReportGenerator';
 import Autocomplete from './Autocomplete';
+import PeriodDateFilter from './PeriodDateFilter';
+import { matchesDateFilter } from '../utils/periodFilter';
 import '../styles/forms.css';
 import '../styles/books.css';
 import { confirmDialog, toast } from '../utils/feedback';
@@ -110,8 +112,9 @@ const ExtraIncome = () => {
   const [loading, setLoading] = React.useState(true);
   const [editingRecord, setEditingRecord] = React.useState(null);
   const [searchQuery, setSearchQuery] = React.useState('');
+  const [selectedCategory, setSelectedCategory] = React.useState('All');
   const [successMsg, setSuccessMsg] = React.useState('');
-  const [selectedMonth, setSelectedMonth] = React.useState(new Date().toISOString().slice(0, 7)); // YYYY-MM
+  const [selectedDate, setSelectedDate] = React.useState('');
 
   const columns = canManage 
     ? ['DATE', 'DESCRIPTION', 'CATEGORY', 'METHOD', 'AMOUNT (LKR)', 'ACTION']
@@ -151,13 +154,14 @@ const ExtraIncome = () => {
 
   const filteredRecords = React.useMemo(() => {
     return records.filter(r => {
-      const matchMonth = !selectedMonth || r.date?.startsWith(selectedMonth);
+      const matchDate = matchesDateFilter(r.date || r.createdAt, selectedDate);
+      const matchCat = selectedCategory === 'All' || r.category === selectedCategory;
       const matchSearch = !searchQuery || 
         (r.description || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
         (r.category || '').toLowerCase().includes(searchQuery.toLowerCase());
-      return matchMonth && matchSearch;
+      return matchDate && matchCat && matchSearch;
     });
-  }, [records, searchQuery, selectedMonth]);
+  }, [records, searchQuery, selectedCategory, selectedDate]);
 
   const categories = React.useMemo(() => {
     const cats = records.map(r => r.category).filter(Boolean);
@@ -233,56 +237,71 @@ const ExtraIncome = () => {
         </div>
       </div>
 
-      <div className="book-filters" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flex: 1, minWidth: '300px' }}>
-          <div className="search-box-unified" style={{ flex: 1, maxWidth: '400px' }}>
-            <Search className="search-icon" size={20} />
-            <input 
-              type="text" 
-              placeholder="Search description, category..." 
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
+      <div className="book-filters">
+        <div className="bf-top-row" style={{ gap: '8px' }}>
+          <div className="bf-search-tool-group" style={{ gap: '6px', flexWrap: 'wrap' }}>
+            <div className="search-box-unified" style={{ minWidth: '130px', flex: '1 1 150px' }}>
+              <Search className="search-icon" size={16} />
+              <input 
+                type="text" 
+                placeholder="Search description, category..." 
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                style={{ height: '40px' }}
+              />
+            </div>
+            <select
+              className="bf-tool-select"
+              aria-label="Filter by Category"
+              value={selectedCategory}
+              onChange={e => setSelectedCategory(e.target.value)}
+              style={{ height: '40px', width: '134px', padding: '0 8px 0 12px' }}
+            >
+              <option value="All">All Categories</option>
+              {categories.map(cat => (
+                <option key={cat} value={cat}>{cat}</option>
+              ))}
+            </select>
+            <PeriodDateFilter
+              selectedDate={selectedDate}
+              onDateChange={setSelectedDate}
             />
           </div>
-          <input 
-            type="month" 
-            className="date-filter"
-            value={selectedMonth} 
-            onChange={e => setSelectedMonth(e.target.value)} 
-          />
-        </div>
-        
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-          {canManage && (
-            <button className="add-btn" onClick={() => { setEditingRecord(null); setIsModalOpen(true); }}>
-              <PlusCircle size={18} /> <span>Add Income</span>
+          
+          <div className="bf-action-btns" style={{ gap: '6px' }}>
+            {canManage && (
+              <button className="add-btn" onClick={() => { setEditingRecord(null); setIsModalOpen(true); }} style={{ height: '40px', padding: '0 14px', fontSize: '0.84rem' }}>
+                <PlusCircle size={17} /> <span>Add Income</span>
+              </button>
+            )}
+            <button className="utility-icon-btn" onClick={fetchRecords} title="Refresh">
+              <RefreshCw size={17} className={loading ? 'spinner' : ''} />
             </button>
-          )}
-          <button className="utility-icon-btn" onClick={fetchRecords} title="Refresh">
-            <RefreshCw size={18} className={loading ? 'spinner' : ''} />
-          </button>
-          <button className="action-icon-btn btn-print" onClick={handleExportPDF} title="Download PDF">
-            <Download size={18} />
-          </button>
+            <button className="utility-icon-btn" onClick={handleExportPDF} title="Download PDF">
+              <Download size={17} />
+            </button>
+          </div>
         </div>
       </div>
       
       {successMsg && <div className="success-banner" style={{ margin: '0 20px 20px' }}>{successMsg}</div>}
       
-      <DataTable 
-        columns={columns} 
-        data={filteredRecords.map(r => ({
-          ...r,
-          DATE: r.date_disp,
-          DESCRIPTION: r.description,
-          CATEGORY: r.category || '—',
-          METHOD: r.paymentMethod || 'Cash',
-          'AMOUNT (LKR)': r.amount_disp,
-          ACTION: r.action
-        }))} 
-        loading={loading} 
-        emptyMessage="No income records found." 
-      />
+      <div className="compliance-card">
+        <DataTable 
+          columns={columns} 
+          data={filteredRecords.map(r => ({
+            ...r,
+            DATE: r.date_disp,
+            DESCRIPTION: r.description,
+            CATEGORY: r.category || '—',
+            METHOD: r.paymentMethod || 'Cash',
+            'AMOUNT (LKR)': r.amount_disp,
+            ACTION: r.action
+          }))} 
+          loading={loading} 
+          emptyMessage="No income records found." 
+        />
+      </div>
 
       <Modal 
         isOpen={isModalOpen} 

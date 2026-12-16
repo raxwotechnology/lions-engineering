@@ -4,13 +4,24 @@ import Modal from './Modal';
 import { toolAPI, expenseAPI, accountAPI } from '../services/api';
 import { Download, Search, RefreshCw, PlusCircle, TrendingDown, Filter, FileText, Trash2 } from 'lucide-react';
 import { generateGenericReportPDF } from '../utils/genericReportGenerator';
-import ToolFilter from './ToolFilter';
 import Autocomplete from './Autocomplete';
+import PeriodDateFilter from './PeriodDateFilter';
+import { matchesDateFilter } from '../utils/periodFilter';
 import '../styles/forms.css';
 import '../styles/books.css';
 import { confirmDialog, toast } from '../utils/feedback';
 
-const ExpenseForm = ({ onSubmit, onCancel, initialData, tools = [], categories = [] }) => {
+const DEFAULT_EXPENSE_CATEGORIES = [
+  'Repair & Maintenance',
+  'Fuel / Energy',
+  'Office Rent',
+  'Utility (Water/Elec)',
+  'Staff Welfare',
+  'Marketing',
+  'Other'
+];
+
+const ExpenseForm = ({ onSubmit, onCancel, initialData, tools = [], categories = [], saving = false }) => {
   const [formData, setFormData] = React.useState(initialData || { date: new Date().toISOString().split('T')[0], description: '', amount: '', category: '', toolNo: '', note: '', paymentMethod: 'Cash', accountId: '' });
   const [accounts, setAccounts] = React.useState([]);
 
@@ -19,6 +30,8 @@ const ExpenseForm = ({ onSubmit, onCancel, initialData, tools = [], categories =
     if (initialData) {
       const formattedDate = initialData.date ? new Date(initialData.date).toISOString().split('T')[0] : new Date().toISOString().split('T')[0];
       setFormData({ ...initialData, date: formattedDate, toolNo: initialData.toolNo || initialData.vehicleNumber || initialData.vehicle || '', paymentMethod: initialData.paymentMethod || 'Cash', accountId: initialData.accountId || '' });
+    } else {
+      setFormData({ date: new Date().toISOString().split('T')[0], description: '', amount: '', category: '', toolNo: '', note: '', paymentMethod: 'Cash', accountId: '' });
     }
   }, [initialData]);
 
@@ -34,8 +47,22 @@ const ExpenseForm = ({ onSubmit, onCancel, initialData, tools = [], categories =
     setFormData(prev => ({ ...prev, [name]: value }));
   };
   
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (saving) return;
+    const isBankAction = ['Bank Transfer', 'Cheque'].includes(formData.paymentMethod);
+    const matchedTool = tools.find((t) => t.number === formData.toolNo);
+    const cleaned = {
+      ...formData,
+      amount: Number(formData.amount) || 0,
+      accountId: isBankAction && formData.accountId ? formData.accountId : null,
+      ...(matchedTool?._id ? { toolId: matchedTool._id } : {})
+    };
+    onSubmit(cleaned);
+  };
+  
   return (
-    <form className="hire-form" onSubmit={(e) => { e.preventDefault(); onSubmit(formData); }}>
+    <form className="hire-form" onSubmit={handleSubmit}>
       <div className="hire-form-scroll">
         <div className="form-section">
           <p className="form-section-title">Expense Details</p>
@@ -60,7 +87,7 @@ const ExpenseForm = ({ onSubmit, onCancel, initialData, tools = [], categories =
                 name="category"
                 value={formData.category}
                 onChange={e => setFormData({...formData, category: e.target.value})}
-                options={categories.length > 0 ? categories : ['Repair & Maintenance', 'Fuel / Energy', 'Office Rent', 'Utility (Water/Elec)', 'Staff Welfare', 'Marketing', 'Other']}
+                options={categories.length > 0 ? categories : DEFAULT_EXPENSE_CATEGORIES}
                 placeholder="e.g. Repair, Utility"
                 required
               />
@@ -106,8 +133,8 @@ const ExpenseForm = ({ onSubmit, onCancel, initialData, tools = [], categories =
           <strong style={{ color: '#EF4444' }}>LKR {parseFloat(formData.amount || 0).toLocaleString()}</strong>
         </div>
         <div className="modal-actions">
-          <button type="button" className="cancel-btn" onClick={onCancel}>Cancel</button>
-          <button type="submit" className="add-btn" style={{ background: '#EF4444' }}>{initialData ? 'Update Expense' : 'Add Expense'}</button>
+          <button type="button" className="cancel-btn" onClick={onCancel} disabled={saving}>Cancel</button>
+          <button type="submit" className="add-btn" style={{ background: '#EF4444' }} disabled={saving}>{saving ? 'Saving...' : (initialData ? 'Update Expense' : 'Add Expense')}</button>
         </div>
       </div>
     </form>
@@ -122,11 +149,13 @@ const Expenses = () => {
   const [records, setRecords] = React.useState([]);
   const [tools, setTools] = React.useState([]);
   const [selectedTool, setSelectedTool] = React.useState(null);
+  const [selectedCategory, setSelectedCategory] = React.useState('All');
   const [loading, setLoading] = React.useState(true);
+  const [saving, setSaving] = React.useState(false);
   const [editingRecord, setEditingRecord] = React.useState(null);
   const [searchQuery, setSearchQuery] = React.useState('');
   const [successMsg, setSuccessMsg] = React.useState('');
-  const [selectedMonth, setSelectedMonth] = React.useState(new Date().toISOString().slice(0, 7));
+  const [selectedDate, setSelectedDate] = React.useState('');
 
   const columns = canManage 
     ? ['DATE', 'TOOL', 'DESCRIPTION', 'CATEGORY', 'METHOD', 'AMOUNT (LKR)', 'ACTION']
@@ -174,19 +203,20 @@ const Expenses = () => {
   const filteredRecords = React.useMemo(() => {
     return records.filter(r => {
       const v = r.toolNo || r.vehicleNumber || r.vehicle;
-      const matchMonth = !selectedMonth || r.date?.startsWith(selectedMonth);
+      const matchDate = matchesDateFilter(r.date || r.createdAt, selectedDate);
       const matchV = !selectedTool || v === selectedTool;
+      const matchCat = selectedCategory === 'All' || r.category === selectedCategory;
       const matchS = !searchQuery || 
         (r.description || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
         (v || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
         (r.category || '').toLowerCase().includes(searchQuery.toLowerCase());
-      return matchMonth && matchV && matchS;
+      return matchDate && matchV && matchCat && matchS;
     });
-  }, [records, searchQuery, selectedTool, selectedMonth]);
+  }, [records, searchQuery, selectedTool, selectedCategory, selectedDate]);
 
   const categories = React.useMemo(() => {
     const cats = records.map(r => r.category).filter(Boolean);
-    return [...new Set(cats)];
+    return [...new Set([...DEFAULT_EXPENSE_CATEGORIES, ...cats])];
   }, [records]);
 
   const totalAmount = React.useMemo(() => {
@@ -194,19 +224,27 @@ const Expenses = () => {
   }, [filteredRecords]);
 
   const handleAdd = async (data) => {
+    setSaving(true);
     try {
       if (editingRecord) {
         await expenseAPI.update(editingRecord._id, data);
         setSuccessMsg('Expense updated successfully!');
+        toast.success('Expense updated successfully!');
       } else {
         await expenseAPI.create(data);
         setSuccessMsg('Expense added successfully!');
+        toast.success('Expense added successfully!');
       }
       fetchRecords();
       setIsModalOpen(false);
       setEditingRecord(null);
       setTimeout(() => setSuccessMsg(''), 3000);
-    } catch (err) { console.error(err); }
+    } catch (err) {
+      console.error(err);
+      toast.error('Failed to save expense: ' + (err.response?.data?.message || err.message));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleEdit = (record) => {
@@ -252,60 +290,83 @@ const Expenses = () => {
         </div>
       </div>
 
-      <ToolFilter tools={tools} selectedTool={selectedTool} onSelect={setSelectedTool} />
-
-
-      <div className="book-filters" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flex: 1, minWidth: '300px' }}>
-          <div className="search-box-unified" style={{ flex: 1, maxWidth: '400px' }}>
-            <Search className="search-icon" size={20} />
-            <input 
-              type="text" 
-              placeholder="Search description, category..." 
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
+      <div className="book-filters">
+        <div className="bf-top-row bf-expenses-single-row">
+          <div className="bf-search-tool-group">
+            <div className="search-box-unified">
+              <Search className="search-icon" size={16} />
+              <input 
+                type="text" 
+                placeholder="Search..." 
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+              />
+            </div>
+            <select
+              className="bf-tool-select tool-select"
+              aria-label="Filter by Tool"
+              value={selectedTool || ''}
+              onChange={e => setSelectedTool(e.target.value || null)}
+            >
+              <option value="">All Tools</option>
+              {tools.map(t => (
+                <option key={t._id || t.number} value={t.number}>
+                  {t.number}{t.model ? ` - ${t.model}` : ''}
+                </option>
+              ))}
+            </select>
+            <select
+              className="bf-tool-select category-select"
+              aria-label="Filter by Category"
+              value={selectedCategory}
+              onChange={e => setSelectedCategory(e.target.value)}
+            >
+              <option value="All">All Categories</option>
+              {categories.map(cat => (
+                <option key={cat} value={cat}>{cat}</option>
+              ))}
+            </select>
+            <PeriodDateFilter
+              selectedDate={selectedDate}
+              onDateChange={setSelectedDate}
             />
           </div>
-          <input 
-            type="month" 
-            className="date-filter"
-            value={selectedMonth} 
-            onChange={e => setSelectedMonth(e.target.value)} 
-          />
-        </div>
-        
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-          {canManage && (
-            <button className="add-btn" onClick={() => { setEditingRecord(null); setIsModalOpen(true); }}>
-              <PlusCircle size={18} /> <span>Add Expense</span>
+          
+          <div className="bf-action-btns">
+            {canManage && (
+              <button className="add-btn" onClick={() => { setEditingRecord(null); setIsModalOpen(true); }}>
+                <PlusCircle size={15} /> <span>Add Expense</span>
+              </button>
+            )}
+            <button className="utility-icon-btn" onClick={fetchRecords} title="Refresh">
+              <RefreshCw size={15} className={loading ? 'spinner' : ''} />
             </button>
-          )}
-          <button className="utility-icon-btn" onClick={fetchRecords} title="Refresh">
-            <RefreshCw size={18} className={loading ? 'spinner' : ''} />
-          </button>
-          <button className="action-icon-btn btn-print" onClick={handleExportPDF} title="Download PDF">
-            <Download size={18} />
-          </button>
+            <button className="utility-icon-btn" onClick={handleExportPDF} title="Download PDF">
+              <Download size={15} />
+            </button>
+          </div>
         </div>
       </div>
       
       {successMsg && <div className="success-banner" style={{ margin: '0 20px 20px' }}>{successMsg}</div>}
       
-      <DataTable 
-        columns={columns} 
-        data={filteredRecords.map(r => ({
-          ...r,
-          DATE: r.date_disp,
-          TOOL: r.toolNo || r.vehicleNumber || r.vehicle,
-          DESCRIPTION: r.description,
-          CATEGORY: r.category || '—',
-          METHOD: r.paymentMethod || 'Cash',
-          'AMOUNT (LKR)': r.amount_disp,
-          ACTION: r.action
-        }))} 
-        loading={loading} 
-        emptyMessage="No expense records found." 
-      />
+      <div className="compliance-card">
+        <DataTable 
+          columns={columns} 
+          data={filteredRecords.map(r => ({
+            ...r,
+            DATE: r.date_disp,
+            TOOL: r.toolNo || r.vehicleNumber || r.vehicle,
+            DESCRIPTION: r.description,
+            CATEGORY: r.category || '—',
+            METHOD: r.paymentMethod || 'Cash',
+            'AMOUNT (LKR)': r.amount_disp,
+            ACTION: r.action
+          }))} 
+          loading={loading} 
+          emptyMessage="No expense records found." 
+        />
+      </div>
 
       <Modal 
         isOpen={isModalOpen} 
@@ -318,6 +379,7 @@ const Expenses = () => {
           initialData={editingRecord}
           tools={tools}
           categories={categories}
+          saving={saving}
         />
       </Modal>
     </div>

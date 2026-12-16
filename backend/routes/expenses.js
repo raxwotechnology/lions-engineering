@@ -13,8 +13,25 @@ router.get('/', authMiddleware, async (req, res) => {
   }
 });
 
+const sanitizeExpensePayload = (body = {}, user = {}) => {
+  const payload = { ...body };
+  const isBankAction = ['Bank Transfer', 'Cheque'].includes(payload.paymentMethod);
+  if (!isBankAction || !payload.accountId) {
+    payload.accountId = null;
+  }
+  if (!payload.hireId) delete payload.hireId;
+  if (!payload.toolId) delete payload.toolId;
+  if (payload.amount !== undefined && payload.amount !== '') {
+    payload.amount = Number(payload.amount) || 0;
+  }
+  payload.updatedBy = user.id;
+  payload.updatedByName = user.name;
+  return payload;
+};
+
 router.post('/', authMiddleware, async (req, res) => {
-  const record = new Expense({ ...req.body, updatedBy: req.user.id, updatedByName: req.user.name });
+  const payload = sanitizeExpensePayload(req.body, req.user);
+  const record = new Expense(payload);
   try {
     const newRecord = await record.save();
     
@@ -33,7 +50,10 @@ router.post('/', authMiddleware, async (req, res) => {
 router.put('/:id', authMiddleware, authorizeRoles('Admin', 'Manager'), async (req, res) => {
   try {
     const oldRecord = await Expense.findById(req.params.id);
-    const updatedRecord = await Expense.findByIdAndUpdate(req.params.id, { ...req.body, updatedBy: req.user.id, updatedByName: req.user.name }, { new: true });
+    if (!oldRecord) return res.status(404).json({ message: 'Expense record not found' });
+
+    const payload = sanitizeExpensePayload(req.body, req.user);
+    const updatedRecord = await Expense.findByIdAndUpdate(req.params.id, payload, { new: true });
     
     // ADJUST BALANCE IF AMOUNT OR ACCOUNT CHANGED
     const isOldBank = ['Bank Transfer', 'Cheque'].includes(oldRecord.paymentMethod);

@@ -6,6 +6,45 @@
 .table-wrapper {
   width: 100%;
   overflow: hidden;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+}
+
+@media (min-width: 769px) {
+  .table-wrapper.sticky-header-table .data-table-root {
+    max-height: clamp(320px, 56vh, 620px);
+    overflow-y: auto;
+    overflow-x: auto;
+  }
+
+  .table-wrapper.sticky-header-table .data-table {
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  .table-wrapper.sticky-header-table .data-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--bg-main);
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .table-wrapper.sticky-header-table .data-table tbody td {
+    border-bottom: 1px solid var(--border);
+  }
+
+  .table-wrapper.sticky-header-table .data-table tbody tr:last-child td {
+    border-bottom: none;
+  }
+}
+
+.compliance-card .table-wrapper {
+  border: none;
+  border-radius: 0;
+  background: transparent;
 }
 
 .data-table-root {
@@ -31,26 +70,30 @@
 /* ── Headers ── */
 .data-table thead tr {
   background: var(--bg-main);
-  border-bottom: 2px solid var(--border);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
 }
 
 .data-table th {
-  padding: 12px 16px;
+  padding: 13px 16px;
   text-align: left;
-  font-size: 0.65rem;
-  font-weight: 800;
-  color: var(--text-dim);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: none;
+  letter-spacing: normal;
   white-space: nowrap;
 }
 
 /* ── Rows ── */
 .data-table tbody tr {
-  border-bottom: 1px solid var(--border-soft);
+  border-bottom: 1px solid var(--border);
   transition: background 0.15s ease;
 }
-.data-table tbody tr:last-child { border-bottom: none; }
+
+.data-table tbody tr:hover {
+  background: var(--bg-hover);
+}
 
 .data-table tbody tr.clickable-row {
   cursor: pointer;
@@ -60,8 +103,8 @@
 }
 
 .data-table td {
-  padding: 14px 16px;
-  color: var(--text-muted);
+  padding: 15px 16px;
+  color: var(--text-main);
   font-size: 0.875rem;
   vertical-align: middle;
 }
@@ -162,6 +205,7 @@
     flex-direction: column;
     gap: 4px;
     padding: 14px 16px 12px;
+    border-right: none;
     border-bottom: 1px solid var(--border-soft);
     font-size: 1rem;
     font-weight: 800;

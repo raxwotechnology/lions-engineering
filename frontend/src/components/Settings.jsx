@@ -27,6 +27,7 @@ const Settings = ({ userName, userAvatar, userRole, onSettingsUpdate, onProfileU
     email: '',
     regNo: '',
     logo: '',
+    invoicePaperFormat: 'dotmatrix_half',
     smsBookingTemplate: '',
     smsFollowupTemplate: '',
     smsReturnTemplate: '',
@@ -72,6 +73,7 @@ const Settings = ({ userName, userAvatar, userRole, onSettingsUpdate, onProfileU
       else if (data.adminAvatar !== undefined) setProfileAvatar(data.adminAvatar || '');
       setSettings({
         ...data,
+        invoicePaperFormat: data.invoicePaperFormat || 'dotmatrix_half',
         smsBookingTemplate: resolveBookingTemplate(
           data.smsBookingTemplate,
           data.companyName || 'LION TOOLS'
@@ -139,8 +141,15 @@ const Settings = ({ userName, userAvatar, userRole, onSettingsUpdate, onProfileU
         setSaving(false);
         return;
       }
+      const cleanedPhones = [
+        ...(Array.isArray(settings.phones) ? settings.phones : []),
+        ...(phoneInput.trim() ? [phoneInput.trim()] : [])
+      ]
+        .map((p) => String(p || '').trim())
+        .filter(Boolean);
       const payload = {
         ...settings,
+        phones: cleanedPhones,
         smsBookingTemplate: (settings.smsBookingTemplate || '').trim()
       };
       if (isLegacyShortTemplate(payload.smsBookingTemplate)) {
@@ -149,7 +158,15 @@ const Settings = ({ userName, userAvatar, userRole, onSettingsUpdate, onProfileU
           settings.companyName || 'LION TOOLS'
         );
       }
-      await api.put('settings', payload);
+      const savedRes = await api.put('settings', payload);
+      setPhoneInput('');
+      if (savedRes?.data) {
+        setSettings((prev) => ({
+          ...prev,
+          ...savedRes.data,
+          phones: Array.isArray(savedRes.data.phones) ? savedRes.data.phones : cleanedPhones
+        }));
+      }
       const profileRes = await api.put('auth/profile', {
         name: profileName.trim(),
         avatar: profileAvatar
@@ -188,16 +205,39 @@ const Settings = ({ userName, userAvatar, userRole, onSettingsUpdate, onProfileU
     readImageAsDataUrl(e, (result) => setSettings((prev) => ({ ...prev, logo: result })));
   };
 
+  const updatePrimaryPhone = (slotIndex, value) => {
+    setSettings((prev) => {
+      const current = Array.isArray(prev.phones) ? [...prev.phones] : [];
+      while (current.length <= slotIndex) current.push('');
+      current[slotIndex] = value;
+      return { ...prev, phones: current };
+    });
+  };
+
   const addPhone = () => {
-    if (phoneInput.trim()) {
-      setSettings({ ...settings, phones: [...settings.phones, phoneInput.trim()] });
-      setPhoneInput('');
-    }
+    const val = phoneInput.trim();
+    if (!val) return;
+    setSettings((prev) => {
+      const current = Array.isArray(prev.phones) ? [...prev.phones] : [];
+      const emptyIdx = current.findIndex((p, idx) => idx < 2 && !String(p || '').trim());
+      if (emptyIdx !== -1) {
+        current[emptyIdx] = val;
+      } else if (current.length < 2) {
+        while (current.length < 1) current.push('');
+        current.push(val);
+      } else {
+        current.push(val);
+      }
+      return { ...prev, phones: current };
+    });
+    setPhoneInput('');
   };
 
   const removePhone = (index) => {
-    const newPhones = settings.phones.filter((_, i) => i !== index);
-    setSettings({ ...settings, phones: newPhones });
+    setSettings((prev) => ({
+      ...prev,
+      phones: (prev.phones || []).filter((_, i) => i !== index)
+    }));
   };
 
   if (loading) return <div className="loading-container">Loading Settings...</div>;
@@ -298,6 +338,20 @@ const Settings = ({ userName, userAvatar, userRole, onSettingsUpdate, onProfileU
                 />
               </div>
             </div>
+            <div className="form-grid-2" style={{ marginTop: '16px' }}>
+              <div className="form-group">
+                <label>Invoice &amp; Printer Paper Size</label>
+                <select
+                  className="premium-input"
+                  value={settings.invoicePaperFormat || 'dotmatrix_half'}
+                  onChange={(e) => setSettings({ ...settings, invoicePaperFormat: e.target.value })}
+                >
+                  <option value="dotmatrix_half">Dot Matrix 9.5&quot; × 5.5&quot; Midcut 2-Ply (Print &amp; PDF)</option>
+                  <option value="print_half_download_a4">Dot Matrix 9.5&quot; × 5.5&quot; (Direct Print) + A4 (Download PDF)</option>
+                  <option value="a4">A4 Full Page (210 × 297 mm)</option>
+                </select>
+              </div>
+            </div>
           </div>
 
           <div className="settings-section">
@@ -344,6 +398,29 @@ const Settings = ({ userName, userAvatar, userRole, onSettingsUpdate, onProfileU
 
             <div className="form-grid-2" style={{ marginTop: '20px' }}>
               <div className="form-group">
+                <label>Telephone Number 1</label>
+                <input
+                  type="text"
+                  className="premium-input"
+                  value={settings.phones?.[0] || ''}
+                  onChange={(e) => updatePrimaryPhone(0, e.target.value)}
+                  placeholder="e.g. 074 1620948"
+                />
+              </div>
+              <div className="form-group">
+                <label>Telephone Number 2</label>
+                <input
+                  type="text"
+                  className="premium-input"
+                  value={settings.phones?.[1] || ''}
+                  onChange={(e) => updatePrimaryPhone(1, e.target.value)}
+                  placeholder="e.g. 077 1234567"
+                />
+              </div>
+            </div>
+
+            <div className="form-grid-2" style={{ marginTop: '20px' }}>
+              <div className="form-group">
                 <label>Official Email</label>
                 <input
                   type="email"
@@ -353,7 +430,7 @@ const Settings = ({ userName, userAvatar, userRole, onSettingsUpdate, onProfileU
                 />
               </div>
               <div className="form-group">
-                <label>Contact Numbers</label>
+                <label>Extra Contact Numbers (Optional)</label>
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                   <input
                     type="text"
@@ -361,19 +438,21 @@ const Settings = ({ userName, userAvatar, userRole, onSettingsUpdate, onProfileU
                     style={{ flex: '1 1 140px' }}
                     value={phoneInput}
                     onChange={(e) => setPhoneInput(e.target.value)}
-                    placeholder="+94 ..."
+                    placeholder="Add 3rd number..."
                   />
                   <button type="button" className="add-btn btn-glow" onClick={addPhone}>Add</button>
                 </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '15px' }}>
-                  {settings.phones.map((p, i) => (
-                    <div key={i} className="phone-tag">
-                      <Phone size={14} />
-                      <span>{p}</span>
-                      <button type="button" onClick={() => removePhone(i)} className="remove-tag">×</button>
-                    </div>
-                  ))}
-                </div>
+                {(settings.phones || []).length > 2 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '12px' }}>
+                    {settings.phones.slice(2).map((p, idx) => (
+                      <div key={idx + 2} className="phone-tag">
+                        <Phone size={14} />
+                        <span>{p}</span>
+                        <button type="button" onClick={() => removePhone(idx + 2)} className="remove-tag">×</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>

@@ -25,6 +25,7 @@ const Employees = () => {
   const [editingItem, setEditingItem] = React.useState(null);
   const [searchQuery, setSearchQuery] = React.useState('');
   const [roleFilter, setRoleFilter] = React.useState('All');
+  const [statusFilter, setStatusFilter] = React.useState('All');
 
   const columns = canManage
     ? ['NAME', 'NIC', 'ROLE', 'CONTACT', 'JOINED', 'STATUS', 'ACTION']
@@ -40,30 +41,36 @@ const Employees = () => {
       const response = await employeeAPI.get();
       const raw = Array.isArray(response.data) ? response.data : [];
       
-      const formatted = raw.map(item => ({
-        ...item,
-        rawData: item,
-        'NAME': item.name || '—',
-        'NIC': item.nic || '—',
-        'ROLE': item.role || '—',
-        'CONTACT': item.contact || '—',
-        'JOINED': item.joinedDate ? new Date(item.joinedDate).toLocaleDateString() : '—',
-        'STATUS': (
-          <span className={`status-badge ${item.status === 'Active' ? 'status-active' : 'status-inactive'}`}>
-            {item.status || 'Active'}
-          </span>
-        ),
-        'ACTION': canManage ? (
-          <div className="table-actions">
-            <button className="action-icon-btn btn-details" onClick={() => handleEdit(item)} title="Edit Employee">
-              <FileText />
-            </button>
-            <button className="action-icon-btn btn-delete" onClick={() => handleDelete(item._id)} title="Delete Employee">
-              <Trash2 />
-            </button>
-          </div>
-        ) : null
-      }));
+      const formatted = raw.map(item => {
+        const joinedDisp = item.joinedDate ? new Date(item.joinedDate).toLocaleDateString() : '—';
+        const statusVal = item.status || 'Active';
+        return {
+          ...item,
+          rawData: item,
+          joined: joinedDisp,
+          status_text: statusVal,
+          'NAME': item.name || '—',
+          'NIC': item.nic || '—',
+          'ROLE': item.role || '—',
+          'CONTACT': item.contact || '—',
+          'JOINED': joinedDisp,
+          'STATUS': (
+            <span className={`status-badge ${statusVal === 'Active' ? 'status-active' : 'status-inactive'}`}>
+              {statusVal}
+            </span>
+          ),
+          'ACTION': canManage ? (
+            <div className="table-actions" onClick={e => e.stopPropagation()}>
+              <button className="action-icon-btn btn-details" onClick={() => handleEdit(item)} title="Edit Employee">
+                <FileText />
+              </button>
+              <button className="action-icon-btn btn-delete" onClick={() => handleDelete(item._id)} title="Delete Employee">
+                <Trash2 />
+              </button>
+            </div>
+          ) : null
+        };
+      });
       setRecords(formatted);
       setError(null);
     } catch (err) {
@@ -140,20 +147,28 @@ const Employees = () => {
     });
   };
 
+  const roleOptions = React.useMemo(() => {
+    const baseRoles = ['Technician', 'Operator', 'Helper', 'Cashier', 'Mechanic', 'Manager', 'Admin', 'Other'];
+    const dynamicRoles = records.map(r => r.role).filter(Boolean);
+    return [...new Set([...baseRoles, ...dynamicRoles])];
+  }, [records]);
+
   const filteredRecords = React.useMemo(() => {
     return records.filter(r => {
       const matchSearch = !searchQuery ||
         r.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
         r.nic?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        r.contact?.toLowerCase().includes(searchQuery.toLowerCase());
+        r.contact?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        r.role?.toLowerCase().includes(searchQuery.toLowerCase());
       const matchRole = roleFilter === 'All' || r.role === roleFilter;
-      return matchSearch && matchRole;
+      const matchStatus = statusFilter === 'All' || (r.status || 'Active') === statusFilter;
+      return matchSearch && matchRole && matchStatus;
     });
-  }, [records, searchQuery, roleFilter]);
+  }, [records, searchQuery, roleFilter, statusFilter]);
 
   const stats = React.useMemo(() => {
     const total = records.length;
-    const active = records.filter(r => r.status_text === 'Active').length;
+    const active = records.filter(r => (r.status || 'Active') === 'Active').length;
     return { total, active };
   }, [records]);
 
@@ -170,31 +185,54 @@ const Employees = () => {
         </div>
       </div>
 
-      <div className="book-filters" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flex: 1, minWidth: '300px' }}>
-          <div className="search-box-unified" style={{ flex: 1, maxWidth: '400px' }}>
-            <Search className="search-icon" size={20} />
-            <input 
-              type="text" 
-              placeholder="Search employees..." 
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-            />
+      <div className="book-filters">
+        <div className="bf-top-row">
+          <div className="bf-search-tool-group">
+            <div className="search-box-unified">
+              <Search className="search-icon" size={18} />
+              <input 
+                type="text" 
+                placeholder="Search employees..." 
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+              />
+            </div>
+            <select
+              className="bf-tool-select"
+              aria-label="Filter by Role"
+              value={roleFilter}
+              onChange={e => setRoleFilter(e.target.value)}
+            >
+              <option value="All">All Roles</option>
+              {roleOptions.map(role => (
+                <option key={role} value={role}>{role}</option>
+              ))}
+            </select>
+            <select
+              className="bf-tool-select"
+              aria-label="Filter by Status"
+              value={statusFilter}
+              onChange={e => setStatusFilter(e.target.value)}
+            >
+              <option value="All">All Status</option>
+              <option value="Active">Active</option>
+              <option value="Inactive">Inactive</option>
+            </select>
           </div>
-        </div>
-        
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-          {canManage && (
-            <button className="add-btn" onClick={() => { setEditingItem(null); setIsModalOpen(true); }}>
-              <PlusCircle size={18} /> <span>Register Staff</span>
+          
+          <div className="bf-action-btns">
+            {canManage && (
+              <button className="add-btn" onClick={() => { setEditingItem(null); setIsModalOpen(true); }}>
+                <PlusCircle size={18} /> <span>Register Staff</span>
+              </button>
+            )}
+            <button className="utility-icon-btn" onClick={fetchRecords} title="Refresh">
+              <RefreshCw size={18} className={loading ? 'spinner' : ''} />
             </button>
-          )}
-          <button className="utility-icon-btn" onClick={fetchRecords} title="Refresh">
-            <RefreshCw size={18} className={loading ? 'spinner' : ''} />
-          </button>
-          <button className="action-icon-btn btn-print" onClick={handleExportPDF} title="Download PDF">
-            <Download size={18} />
-          </button>
+            <button className="utility-icon-btn" onClick={handleExportPDF} title="Download PDF">
+              <Download size={18} />
+            </button>
+          </div>
         </div>
       </div>
 

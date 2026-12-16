@@ -10,6 +10,11 @@ const settingSchema = new mongoose.Schema({
   adminName: { type: String, default: 'Master Admin' },
   adminAvatar: { type: String, default: '' },
   currency: { type: String, default: 'LKR' },
+  invoicePaperFormat: {
+    type: String,
+    enum: ['dotmatrix_half', 'print_half_download_a4', 'a4'],
+    default: 'dotmatrix_half'
+  },
   // Full bill SMS sent on booking confirm — editable in Settings
   smsBookingTemplate: { type: String, default: '' },
   smsFollowupTemplate: {

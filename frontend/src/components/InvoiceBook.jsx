@@ -26,7 +26,7 @@ const InvoiceBook = ({ initialTab, navContext }) => {
   const isDev = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
   const canManage = isDev || ['Admin', 'Manager'].includes((userRole || '').trim());
 
-  const [activeTab, setActiveTab] = useState(navContext?.tab || initialTab || 'Summaries');
+  const [activeTab, setActiveTab] = useState(navContext?.tab || initialTab || 'Invoices');
 
   useEffect(() => {
     if (initialTab) {
@@ -265,10 +265,12 @@ const InvoiceBook = ({ initialTab, navContext }) => {
       const balance = inv.balanceAmount !== undefined ? toNum(inv.balanceAmount) : total;
       const invStatus = (inv.status || '').toString().trim().toLowerCase();
       const isPaid = invStatus === 'paid';
+      const cashierName = inv.createdByName || inv.updatedByName || '—';
       return {
         ...enrichedInv,
         rawData: enrichedInv,
         invoiceNo_disp: <strong style={{ color: 'var(--text-main)' }}>{inv.invoiceNo}</strong>,
+        CASHIER: cashierName,
         date_disp: inv.date
           ? (() => {
               const d = new Date(inv.date);
@@ -321,13 +323,29 @@ const InvoiceBook = ({ initialTab, navContext }) => {
       };
     }).filter(inv => 
       (inv.clientName || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (inv.invoiceNo  || '').toLowerCase().includes(searchTerm.toLowerCase())
+      (inv.invoiceNo  || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (inv.CASHIER    || '').toLowerCase().includes(searchTerm.toLowerCase())
     );
   }, [invoices, clients, searchTerm, canManage]);
 
   // 3. All Payments
   const formattedPayments = useMemo(() => {
+    const invoiceById = new Map();
+    const invoiceByBooking = new Map();
+    const invoiceByNo = new Map();
+    invoices.forEach(inv => {
+      if (inv._id) invoiceById.set(String(inv._id), inv);
+      if (inv.bookingId) invoiceByBooking.set(String(inv.bookingId), inv);
+      if (inv.invoiceNo) invoiceByNo.set(String(inv.invoiceNo), inv);
+    });
+
     return payments.map(pay => {
+      const linkedInv =
+        (pay.invoiceId && invoiceById.get(String(pay.invoiceId))) ||
+        (pay.bookingId && invoiceByBooking.get(String(pay.bookingId))) ||
+        (pay.invoiceNo && invoiceByNo.get(String(pay.invoiceNo))) ||
+        null;
+      const cashierName = pay.createdByName || pay.updatedByName || linkedInv?.createdByName || linkedInv?.updatedByName || '—';
       return {
         ...pay,
         rawData: pay,
@@ -343,6 +361,7 @@ const InvoiceBook = ({ initialTab, navContext }) => {
           : '—',
         CLIENT: pay.client || '—',
         'INV#': <strong style={{ color: 'var(--text-dim)' }}>{pay.invoiceNo || '—'}</strong>,
+        CASHIER: cashierName,
         TOOL: pay.tool || pay.vehicle || '—',
         HIRE_AMT: fmtMoney(pay.hireAmount),
         PAID: <strong style={{ color: 'var(--success)' }}>{fmtMoney(pay.takenAmount)}</strong>,
@@ -368,9 +387,10 @@ const InvoiceBook = ({ initialTab, navContext }) => {
       };
     }).filter(pay => 
       (pay.client || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (pay.tool || '').toLowerCase().includes(searchTerm.toLowerCase())
+      (pay.tool || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (pay.CASHIER || '').toLowerCase().includes(searchTerm.toLowerCase())
     );
-  }, [payments, searchTerm, canManage]);
+  }, [payments, invoices, searchTerm, canManage]);
 
 
   const stats = useMemo(() => ({
@@ -383,13 +403,13 @@ const InvoiceBook = ({ initialTab, navContext }) => {
     if (activeTab === 'Invoices') {
       generateGenericReportPDF(
         'Invoice Directory Report',
-        ['INV#', 'DATE', 'CUSTOMER', 'TOTAL', 'BALANCE', 'STATUS'],
+        ['INV#', 'DATE', 'CUSTOMER', 'CASHIER', 'TOTAL', 'BALANCE', 'STATUS'],
         formattedInvoices
       );
     } else if (activeTab === 'Payments') {
       generateGenericReportPDF(
         'Payment History Report',
-        ['DATE', 'CLIENT', 'TOOL', 'HIRE AMT', 'PAID', 'BALANCE', 'STATUS'],
+        ['DATE', 'CLIENT', 'CASHIER', 'TOOL', 'HIRE AMT', 'PAID', 'BALANCE', 'STATUS'],
         formattedPayments
       );
     } else {
@@ -456,7 +476,7 @@ const InvoiceBook = ({ initialTab, navContext }) => {
 
       <div className="compliance-card">
         {activeTab === 'Summaries' && (
-          <DataTable 
+          <DataTable
             columns={['CUSTOMER', 'TOTAL INVOICES', 'TOTAL BILLED', 'ADVANCE PAYMENTS', 'TOTAL PAID', 'OPEN BALANCE', 'VIEW']}
             data={filteredSummaries.map(s => ({
               ...s,
@@ -474,11 +494,12 @@ const InvoiceBook = ({ initialTab, navContext }) => {
         {activeTab === 'Invoices' && (
           <>
             <DataTable
-              columns={['INV#', 'DATE', 'CLIENT', 'TOTAL', 'PAID', 'BALANCE', 'STATUS', 'ACTION']}
+              columns={['INV#', 'DATE', 'CLIENT', 'CASHIER', 'TOTAL', 'PAID', 'BALANCE', 'STATUS', 'ACTION']}
               data={formattedInvoices.map((r) => ({
                 'INV#': r.invoiceNo_disp,
                 'DATE': r.date_disp,
                 'CLIENT': r.clientName,
+                'CASHIER': r.CASHIER,
                 'TOTAL': r.TOTAL,
                 'PAID': <strong style={{ color: 'var(--success)' }}>{fmtMoney(r.advancePayment || 0)}</strong>,
                 'BALANCE': r.BALANCE,
@@ -492,11 +513,12 @@ const InvoiceBook = ({ initialTab, navContext }) => {
         {activeTab === 'Payments' && (
           <>
             <DataTable
-              columns={['DATE', 'CLIENT', 'INV#', 'TOOL', 'HIRE AMT', 'PAID', 'BALANCE', 'STATUS', 'ACTION']}
+              columns={['DATE', 'CLIENT', 'INV#', 'CASHIER', 'TOOL', 'HIRE AMT', 'PAID', 'BALANCE', 'STATUS', 'ACTION']}
               data={formattedPayments.map((r) => ({
                 'DATE': r.date_disp,
                 'CLIENT': r.CLIENT,
                 'INV#': r['INV#'],
+                'CASHIER': r.CASHIER,
                 'TOOL': r.TOOL,
                 'HIRE AMT': r.HIRE_AMT,
                 'PAID': r.PAID,
@@ -523,10 +545,11 @@ const InvoiceBook = ({ initialTab, navContext }) => {
         <div style={{ padding: '20px' }}>
           <h4>Invoices</h4>
           <DataTable 
-            columns={['INV#', 'DATE', 'TOTAL', 'PAID', 'BALANCE', 'STATUS']}
+            columns={['INV#', 'DATE', 'CASHIER', 'TOTAL', 'PAID', 'BALANCE', 'STATUS']}
             data={formattedInvoices.filter(i => i.clientName === selectedClientName).map(r => ({
                'INV#': r.invoiceNo_disp,
                'DATE': r.date_disp,
+               'CASHIER': r.CASHIER,
                'TOTAL': r.TOTAL,
                'PAID': <strong style={{ color: 'var(--success)' }}>{fmtMoney(r.advancePayment || 0)}</strong>,
                'BALANCE': r.BALANCE,
@@ -536,10 +559,11 @@ const InvoiceBook = ({ initialTab, navContext }) => {
           />
           <h4 style={{ marginTop: '20px' }}>Payments</h4>
           <DataTable 
-            columns={['DATE', 'INV#', 'TOOL', 'PAID', 'BALANCE', 'STATUS']}
+            columns={['DATE', 'INV#', 'CASHIER', 'TOOL', 'PAID', 'BALANCE', 'STATUS']}
             data={formattedPayments.filter(p => p.CLIENT === selectedClientName).map(r => ({
                'DATE': r.date_disp,
                'INV#': r['INV#'],
+               'CASHIER': r.CASHIER,
                'TOOL': r.TOOL,
                'PAID': r.PAID,
                'BALANCE': r.BALANCE,

@@ -60,7 +60,13 @@ router.get('/', authMiddleware, async (req, res) => {
 });
 
 router.post('/', authMiddleware, authorizeRoles('Admin', 'Manager'), async (req, res) => {
-  const record = new Payment(req.body);
+  const record = new Payment({
+    ...req.body,
+    createdBy: req.user?.id,
+    createdByName: req.user?.name || '',
+    updatedBy: req.user?.id,
+    updatedByName: req.user?.name || ''
+  });
   try {
     const newRecord = await record.save();
     await syncBackToSource(newRecord);

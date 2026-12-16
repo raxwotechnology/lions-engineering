@@ -114,6 +114,8 @@ const bookingSchema = new mongoose.Schema({
   totalOverdueCharges: { type: Number, default: 0 },
   overdueChargesEnabled: { type: Boolean, default: true },
   
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  createdByName: { type: String },
   updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   updatedByName: { type: String }
 }, { timestamps: true });

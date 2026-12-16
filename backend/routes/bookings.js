@@ -547,6 +547,8 @@ router.post('/', authMiddleware, async (req, res) => {
       booking.items = [];
     }
 
+    booking.createdBy = req.user.id;
+    booking.createdByName = req.user.name;
     booking.updatedBy = req.user.id;
     booking.updatedByName = req.user.name;
 
@@ -720,6 +722,8 @@ async function processBookingSideEffects(newBooking, options = {}) {
             amountDue: due
           };
         }),
+        createdBy: existingInvoice?.createdBy || newBooking.createdBy || newBooking.updatedBy,
+        createdByName: existingInvoice?.createdByName || newBooking.createdByName || newBooking.updatedByName,
         updatedBy: newBooking.updatedBy,
         updatedByName: newBooking.updatedByName,
         remarks: `Auto-updated from booking ${newBooking.bookingId}`
@@ -844,7 +848,11 @@ async function processBookingSideEffects(newBooking, options = {}) {
         city: newBooking.pickupLocation || 'Rental',
         bookingId: newBooking._id,
         ...(syncedInvoiceId ? { invoiceId: syncedInvoiceId } : {}),
-        ...(syncedInvoiceNo ? { invoiceNo: syncedInvoiceNo } : {})
+        ...(syncedInvoiceNo ? { invoiceNo: syncedInvoiceNo } : {}),
+        createdBy: existingPayment?.createdBy || newBooking.createdBy || newBooking.updatedBy,
+        createdByName: existingPayment?.createdByName || newBooking.createdByName || newBooking.updatedByName || '',
+        updatedBy: newBooking.updatedBy,
+        updatedByName: newBooking.updatedByName || existingPayment?.updatedByName || ''
       };
       if (existingPayment) {
         await Payment.findByIdAndUpdate(
@@ -1219,6 +1227,8 @@ router.put('/:id/return-single-item', authMiddleware, async (req, res) => {
     booking.totalAmount = totals.totalAmount;
     booking.balanceAmount = totals.balanceAmount;
     booking.extraCharges = totals.extraCharges;
+    booking.createdBy = req.user.id;
+    booking.createdByName = req.user.name;
     booking.updatedBy = req.user.id;
     booking.updatedByName = req.user.name;
 
@@ -1493,6 +1503,8 @@ router.put('/:id/partial-return', authMiddleware, async (req, res) => {
     booking.totalAmount = totals.totalAmount;
     booking.balanceAmount = totals.balanceAmount;
     booking.extraCharges = totals.extraCharges;
+    booking.createdBy = req.user.id;
+    booking.createdByName = req.user.name;
     booking.updatedBy = req.user.id;
     booking.updatedByName = req.user.name;
 

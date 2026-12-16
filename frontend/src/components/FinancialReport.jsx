@@ -627,18 +627,18 @@ const FinancialReport = ({ appSettings }) => {
         <div className="report-divider" />
 
         <div className="report-actions-group">
-          <button className="secondary-btn" onClick={() => fetchAll(false)} title="Refresh Data" style={{ height: '44px', padding: '0 16px', gap: '8px' }}>
-            <RefreshCw size={16} className={refreshing ? 'spinner' : ''} />
-            <span style={{ fontSize: '0.85rem', fontWeight: '700' }}>{refreshing ? 'Reloading...' : 'Refresh'}</span>
+          <button className="secondary-btn" onClick={() => fetchAll(false)} title="Refresh Data" style={{ height: '40px', padding: '0 12px', gap: '6px' }}>
+            <RefreshCw size={15} className={refreshing ? 'spinner' : ''} />
+            <span style={{ fontSize: '0.82rem', fontWeight: '700' }}>{refreshing ? 'Reloading...' : 'Refresh'}</span>
           </button>
 
           <div className="report-export-group">
             <button className="download-btn-premium btn-excel btn-glow" onClick={handleExportExcel} disabled={downloading}>
-              <FileText size={18} />
+              <FileText size={16} />
               <span>Export CSV</span>
             </button>
             <button className="download-btn-premium btn-pdf btn-glow" onClick={handleDownload} disabled={downloading}>
-              <Download size={18} />
+              <Download size={16} />
               <span>{downloading ? 'Preparing PDF...' : 'Download PDF'}</span>
             </button>
           </div>
@@ -659,7 +659,8 @@ const FinancialReport = ({ appSettings }) => {
           <div className="report-contact-info">
             <strong>{settings?.companyName || 'LIONS ENGINEERING & TOOL CENTER'}</strong><br />
             {settings?.address || 'No: 100/31/C/1, Weralupitiya, Avissawella.'}<br />
-            {settings?.email || 'lionsengineeringcompany@gmail.com'} · {Array.isArray(settings?.phones) && settings?.phones.length > 0 ? settings.phones.slice(0, 2).join(' | ') : '074 1620948'}
+            {settings?.email || 'lionsengineeringcompany@gmail.com'}<br />
+            {Array.isArray(settings?.phones) && settings?.phones.length > 0 ? settings.phones.slice(0, 2).join(' | ') : '074 1620948'}
           </div>
         </div>
         

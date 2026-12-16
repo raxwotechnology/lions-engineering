@@ -15,9 +15,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 10px;
   background: var(--bg-card);
-  padding: 14px 18px;
+  padding: 12px 14px;
   border-radius: var(--r-lg);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
@@ -28,34 +28,36 @@
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
-  flex: 1 1 480px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
 .select-wrapper {
   position: relative;
-  min-width: 112px;
+  min-width: 94px;
   flex: 0 0 auto;
 }
 
 .select-wrapper svg {
   position: absolute;
-  left: 14px;
+  left: 11px;
   top: 50%;
   transform: translateY(-50%);
   color: var(--text-dim);
   pointer-events: none;
+  width: 15px;
+  height: 15px;
 }
 
 .report-controls select {
   width: 100%;
-  height: 44px;
-  padding: 0 16px 0 42px;
+  height: 40px;
+  padding: 0 12px 0 34px;
   border: 1.5px solid var(--border);
   border-radius: var(--r-md);
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   font-weight: 700;
   color: var(--text-main);
   background: var(--bg-main);
@@ -75,21 +77,21 @@
 .date-filter-group {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: nowrap;
 }
 
 .date-input-wrapper {
-  min-width: 162px;
+  min-width: 142px;
 }
 
 .report-controls input[type="date"] {
   width: 100%;
-  height: 44px;
-  padding: 0 12px 0 42px;
+  height: 40px;
+  padding: 0 10px 0 34px;
   border: 1.5px solid var(--border);
   border-radius: var(--r-md);
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   font-weight: 700;
   color: var(--text-main);
   background: var(--bg-main);
@@ -100,15 +102,16 @@
 
 .daily-quick-btn,
 .daily-clear-btn {
-  height: 44px;
-  padding: 0 14px;
+  height: 40px;
+  padding: 0 12px;
   border-radius: var(--r-md);
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   font-weight: 700;
   cursor: pointer;
   border: 1.5px solid var(--border);
   background: var(--bg-main);
   color: var(--text-main);
+  white-space: nowrap;
   transition: all 0.2s ease;
 }
 
@@ -136,8 +139,8 @@
 .report-actions-group {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 8px;
+  flex-wrap: nowrap;
   flex-shrink: 0;
   margin-left: auto;
 }
@@ -150,16 +153,17 @@
 }
 
 .download-btn-premium {
-  height: 44px;
-  padding: 0 20px;
+  height: 40px;
+  padding: 0 14px;
   border: none;
   border-radius: var(--r-md);
-  font-size: 0.875rem;
+  font-size: 0.82rem;
   font-weight: 800;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   cursor: pointer;
+  white-space: nowrap;
   color: #FFFFFF !important;
   box-shadow: 0 4px 14px var(--accent-soft);
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
@@ -214,7 +218,9 @@
 .report-header-left {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 16px;
+  flex: 1;
+  min-width: 0;
 }
 
 .report-logo {
@@ -222,18 +228,19 @@
   width: auto;
   object-fit: contain;
   border-radius: 12px;
+  flex-shrink: 0;
 }
 
 .report-title h2 {
-  font-size: 1.6rem;
+  font-size: 1.3rem;
   font-weight: 900;
   color: var(--text-main);
-  letter-spacing: -0.03em;
+  letter-spacing: -0.025em;
   margin: 0;
 }
 
 .report-title p {
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   color: var(--text-dim);
   font-weight: 600;
   margin: 4px 0 0 0;
@@ -241,10 +248,11 @@
 
 .report-contact-info {
   text-align: right;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   color: var(--text-muted);
-  line-height: 1.6;
+  line-height: 1.55;
   font-weight: 500;
+  flex-shrink: 0;
 }
 
 .report-divider-line {

@@ -1,7 +1,24 @@
 import React, { useRef } from 'react';
 import './DataTable.css';
 
-const DataTable = ({ columns, data, emptyMessage, loading, onRowClick }) => {
+const UPPER_TOKENS = new Set(['LKR', 'ID', 'NIC', 'INV#', 'BILL#', 'QUOTE#', 'QUOTATION#', 'INVOICE#', 'QTY', 'KM', 'SMS', 'PDF']);
+
+const formatColumnTitle = (col) => {
+  const str = String(col || '').trim();
+  if (!str) return '';
+  return str
+    .split(' ')
+    .map((word) => {
+      const clean = word.replace(/[()]/g, '').toUpperCase();
+      if (UPPER_TOKENS.has(clean)) {
+        return word.replace(/[a-zA-Z]+/, (m) => m.toUpperCase());
+      }
+      return word.toLowerCase().replace(/(^|[/( -])[a-z]/g, (m) => m.toUpperCase());
+    })
+    .join(' ');
+};
+
+const DataTable = ({ columns, data, emptyMessage, loading, onRowClick, stickyHeader = true }) => {
   const scrollRef = useRef(null);
   const isDown = useRef(false);
   const isDragging = useRef(false);
@@ -47,7 +64,7 @@ const DataTable = ({ columns, data, emptyMessage, loading, onRowClick }) => {
   };
 
   return (
-    <div className="table-wrapper" style={{ position: 'relative' }}>
+    <div className={`table-wrapper${stickyHeader ? ' sticky-header-table' : ''}`} style={{ position: 'relative' }}>
       <div 
         className="data-table-root"
         ref={scrollRef}
@@ -61,7 +78,7 @@ const DataTable = ({ columns, data, emptyMessage, loading, onRowClick }) => {
           <thead>
             <tr>
               {columns.map((col, index) => (
-                <th key={index}>{col}</th>
+                <th key={index}>{formatColumnTitle(col)}</th>
               ))}
             </tr>
           </thead>

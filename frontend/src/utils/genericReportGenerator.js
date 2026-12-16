@@ -25,7 +25,7 @@ const DEFAULT_SETTINGS = {
 
 export const getDynamicSettings = async () => {
   try {
-    const res = await api.get('settings');
+    const res = await api.get('settings', { params: { _t: Date.now() } });
     if (res.data) {
       return {
         ...DEFAULT_SETTINGS,

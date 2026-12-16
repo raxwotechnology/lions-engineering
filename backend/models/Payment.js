@@ -27,9 +27,12 @@ const PaymentSchema = new mongoose.Schema({
   // Linking
   hireId:         { type: mongoose.Schema.Types.ObjectId, ref: 'Hire' },
   bookingId:      { type: mongoose.Schema.Types.ObjectId, ref: 'Booking' },
-  invoiceId:      { type: mongoose.Schema.Types.ObjectId, ref: 'Invoice' }
-  ,
-  invoiceNo:      { type: String, default: '' }
+  invoiceId:      { type: mongoose.Schema.Types.ObjectId, ref: 'Invoice' },
+  invoiceNo:      { type: String, default: '' },
+  createdBy:      { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  createdByName:  { type: String, default: '' },
+  updatedBy:      { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  updatedByName:  { type: String, default: '' }
 }, { timestamps: true });
 
 module.exports = mongoose.model('Payment', PaymentSchema);

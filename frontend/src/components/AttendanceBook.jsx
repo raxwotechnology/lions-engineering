@@ -17,7 +17,8 @@ import {
   Search,
   BarChart2,
   Eye,
-  X
+  X,
+  Filter
 } from 'lucide-react';
 import { toast } from '../utils/feedback';
 import '../styles/books.css';
@@ -55,6 +56,7 @@ const AttendanceBook = ({ mode = 'daily' }) => {
   const [employees, setEmployees] = useState([]);
   const [allAttendance, setAllAttendance] = useState([]);
   const [date, setDate] = useState(getTodayLocalYMD);
+  const [dailySearch, setDailySearch] = useState('');
   const [loading, setLoading] = useState(false);
   const [markingKey, setMarkingKey] = useState('');
   const [success, setSuccess] = useState(null);
@@ -65,9 +67,8 @@ const AttendanceBook = ({ mode = 'daily' }) => {
   const [chartSearch, setChartSearch] = useState('');
   const [detailEmployee, setDetailEmployee] = useState(null);
 
-  // Report filters
-  const [reportMonth, setReportMonth] = useState(MONTHS[now.getMonth()]);
-  const [reportYear, setReportYear] = useState(String(currentYear));
+  // Report filters (mirrors Staff Attendance daily date behavior, with option to clear for All Dates)
+  const [reportDate, setReportDate] = useState(getTodayLocalYMD);
   const [reportSearch, setReportSearch] = useState('');
   const [reportSubTab, setReportSubTab] = useState('summary'); // 'summary' | 'logs'
 
@@ -96,6 +97,16 @@ const AttendanceBook = ({ mode = 'daily' }) => {
     () => employees.filter((e) => e.status === 'Active'),
     [employees]
   );
+
+  const filteredDailyEmployees = useMemo(() => {
+    const q = dailySearch.toLowerCase().trim();
+    if (!q) return activeEmployees;
+    return activeEmployees.filter(
+      (e) =>
+        (e.name || '').toLowerCase().includes(q) ||
+        (e.role || '').toLowerCase().includes(q)
+    );
+  }, [activeEmployees, dailySearch]);
 
   const employeeNamesSet = useMemo(
     () => new Set(employees.map((e) => e.name).filter(Boolean)),
@@ -184,18 +195,13 @@ const AttendanceBook = ({ mode = 'daily' }) => {
     return validAttendance.filter((r) => {
       const ymd = toRecordYMD(r.date);
       if (!ymd) return false;
-      const [yStr, mStr] = ymd.split('-');
-      if (yStr !== reportYear) return false;
-      if (reportMonth !== 'All') {
-        const targetMonth = String(MONTHS.indexOf(reportMonth) + 1).padStart(2, '0');
-        if (mStr !== targetMonth) return false;
-      }
+      if (reportDate && ymd !== reportDate) return false;
       if (q && !(r.employee || '').toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [validAttendance, reportYear, reportMonth, reportSearch]);
+  }, [validAttendance, reportDate, reportSearch]);
 
-  const reportPeriodLabel = reportMonth === 'All' ? `Year ${reportYear}` : `${reportMonth} ${reportYear}`;
+  const reportPeriodLabel = reportDate || 'All Dates';
 
   const reportLogRows = useMemo(() => {
     const empByName = new Map(employees.map((e) => [e.name, e]));
@@ -295,28 +301,30 @@ const AttendanceBook = ({ mode = 'daily' }) => {
           total,
           rate,
           EMPLOYEE: <strong style={{ color: 'var(--text-main)' }}>{name}</strong>,
-          ROLE: <span className="status-badge status-confirmed" style={{ background: 'var(--bg-side)', color: 'var(--text-main)' }}>{emp?.role || 'Staff'}</span>,
+          ROLE: <span style={{ color: 'var(--text-main)', fontWeight: 600 }}>{emp?.role || 'Staff'}</span>,
           PRESENT: <strong style={{ color: 'var(--success)' }}>{present}</strong>,
           ABSENT: <strong style={{ color: absent > 0 ? 'var(--danger)' : 'var(--text-dim)' }}>{absent}</strong>,
           LEAVE: <strong style={{ color: leave > 0 ? '#d97706' : 'var(--text-dim)' }}>{leave}</strong>,
           'TOTAL MARKED': <strong>{total}</strong>,
-          'ATTENDANCE %': (
-            <span className={`status-badge ${total > 0 && (present / total) >= 0.8 ? 'status-completed' : 'status-active'}`}>
+          'ATTENDANCE %': total > 0 ? (
+            <span className={`status-badge ${(present / total) >= 0.8 ? 'status-completed' : 'status-active'}`}>
               {rate}
             </span>
+          ) : (
+            <span style={{ color: 'var(--text-dim)', fontWeight: 700 }}>—</span>
           ),
           REPORT: (
             <button
               type="button"
-              className="booking-btn-view"
+              className="secondary-btn"
               onClick={(e) => {
                 e.stopPropagation();
                 handleDownloadIndividualPDF(name, emp?.role || 'Staff');
               }}
               title={`Download separate attendance report for ${name}`}
-              style={{ padding: '5px 12px', fontSize: '0.76rem' }}
+              style={{ height: '32px', padding: '0 10px', fontSize: '0.75rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '5px' }}
             >
-              <Download size={14} />
+              <Download size={13} />
               <span>PDF</span>
             </button>
           )
@@ -382,7 +390,7 @@ const AttendanceBook = ({ mode = 'daily' }) => {
     const csvContent = 'data:text/csv;charset=utf-8,' + csvRows.map((row) => row.join(',')).join('\n');
     const link = document.createElement('a');
     link.setAttribute('href', encodeURI(csvContent));
-    link.setAttribute('download', `Attendance_${reportSubTab}_${reportMonth}_${reportYear}.csv`);
+    link.setAttribute('download', `Attendance_${reportSubTab}_${reportDate || 'All_Dates'}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -574,7 +582,7 @@ const AttendanceBook = ({ mode = 'daily' }) => {
           <p className="header-subtitle">Staff Operations &amp; Attendance Count</p>
         </div>
 
-        {viewMode === 'daily' && (
+        {viewMode === 'daily' ? (
           <div className="book-header-actions">
             <div className="tab-switcher" style={{ margin: 0 }}>
               <button
@@ -597,46 +605,70 @@ const AttendanceBook = ({ mode = 'daily' }) => {
               </button>
             </div>
           </div>
+        ) : (
+          <div className="book-header-actions">
+            <div className="tab-switcher" style={{ margin: 0 }}>
+              <button
+                type="button"
+                className={reportSubTab === 'summary' ? 'active-tab' : ''}
+                onClick={() => setReportSubTab('summary')}
+              >
+                Staff Count Summary
+              </button>
+              <button
+                type="button"
+                className={reportSubTab === 'logs' ? 'active-tab' : ''}
+                onClick={() => setReportSubTab('logs')}
+              >
+                Daily Log
+              </button>
+            </div>
+          </div>
         )}
       </div>
 
       {viewMode === 'daily' && dailyTab === 'mark' ? (
         <>
-          <div className="book-filters">
-            <div className="bf-top-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
-              <div className="search-and-refresh" style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                <div className="search-box-unified" style={{ maxWidth: '240px' }}>
-                  <Calendar size={18} className="search-icon" />
-                  <input
-                    type="date"
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                    style={{ border: 'none', background: 'none', fontWeight: 700, cursor: 'pointer' }}
-                  />
-                </div>
-                <button className="utility-icon-btn" onClick={fetchData} title="Refresh">
-                  <RefreshCw size={18} className={loading ? 'spinner' : ''} />
-                </button>
+          <div className="book-filters book-filters-standalone">
+            <div className="bf-top-row" style={{ gap: '10px' }}>
+              <div className="search-box-unified" style={{ maxWidth: '380px' }}>
+                <Search className="search-icon" size={18} />
+                <input
+                  type="text"
+                  placeholder="Search staff by name or role..."
+                  value={dailySearch}
+                  onChange={(e) => setDailySearch(e.target.value)}
+                />
+                {dailySearch && (
+                  <button
+                    type="button"
+                    className="search-clear-btn"
+                    onClick={() => setDailySearch('')}
+                    title="Clear search"
+                  >
+                    <X size={15} />
+                  </button>
+                )}
               </div>
 
-              <div className="bf-action-btns" style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+              <div className="bf-action-btns" style={{ gap: '8px', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className="secondary-btn"
                   onClick={handleDownloadDailyCSV}
                   disabled={activeEmployees.length === 0}
-                  style={{ height: '42px', padding: '0 14px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                  style={{ height: '40px', padding: '0 12px', display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem' }}
                 >
-                  <FileText size={16} /> <span>CSV</span>
+                  <FileText size={15} /> <span>CSV</span>
                 </button>
                 <button
                   type="button"
                   className="secondary-btn"
                   onClick={handleDownloadDailyPDF}
                   disabled={activeEmployees.length === 0}
-                  style={{ height: '42px', padding: '0 14px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                  style={{ height: '40px', padding: '0 12px', display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem' }}
                 >
-                  <Download size={16} /> <span>Download Report</span>
+                  <Download size={15} /> <span>Download Report</span>
                 </button>
                 {activeEmployees.length > 0 && (
                   <button
@@ -644,59 +676,101 @@ const AttendanceBook = ({ mode = 'daily' }) => {
                     className="add-btn"
                     onClick={handleMarkAllPresent}
                     disabled={loading}
+                    style={{ height: '40px', padding: '0 14px', fontSize: '0.82rem' }}
                   >
-                    <CheckCircle size={17} /> <span>Mark All Present</span>
+                    <CheckCircle size={16} /> <span>Mark All Present</span>
                   </button>
                 )}
+              </div>
+            </div>
+
+            <div className="bf-tabs-row">
+              <div className="period-filter-bar" style={{ width: 'auto' }}>
+                <div className="period-select-wrapper period-date-wrapper" style={{ width: '158px' }}>
+                  <Calendar size={16} />
+                  <input
+                    type="date"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    aria-label="Attendance Date"
+                  />
+                </div>
+                <button
+                  type="button"
+                  className={`period-quick-btn ${date === getTodayLocalYMD() ? 'active' : ''}`}
+                  onClick={() => setDate(getTodayLocalYMD())}
+                  title="Jump to today"
+                >
+                  Today
+                </button>
+                <button className="utility-icon-btn" onClick={fetchData} title="Refresh">
+                  <RefreshCw size={16} className={loading ? 'spinner' : ''} />
+                </button>
               </div>
             </div>
           </div>
 
           {/* ── Daily Summary ── */}
-          <div className="book-summary">
+          <div className="book-summary" style={{ marginBottom: '16px' }}>
             <div className="summary-item">
               <label>Active Force</label>
-              <h3>{activeEmployees.length} Members</h3>
-              <Users size={16} color="var(--accent)" style={{ position: 'absolute', top: '20px', right: '20px', opacity: 0.2 }} />
+              <h3>{activeEmployees.length} {activeEmployees.length === 1 ? 'Member' : 'Members'}</h3>
+              <Users size={16} color="var(--accent)" style={{ position: 'absolute', top: '16px', right: '16px', opacity: 0.25 }} />
             </div>
             <div className="summary-item">
               <label>Present</label>
               <h3 style={{ color: 'var(--success)' }}>{dayAttendance.filter((a) => a.status === 'Present').length} On-Duty</h3>
-              <UserCheck size={16} color="var(--success)" style={{ position: 'absolute', top: '20px', right: '20px', opacity: 0.2 }} />
+              <UserCheck size={16} color="var(--success)" style={{ position: 'absolute', top: '16px', right: '16px', opacity: 0.25 }} />
             </div>
             <div className="summary-item">
               <label>Absent / Leave / Unmarked</label>
-              <h3 style={{ color: 'var(--danger)' }}>
-                {dayAttendance.filter((a) => a.status === 'Absent').length} Absent · {dayAttendance.filter((a) => a.status === 'Leave').length} Leave · {unmarkedCount} Unmarked
-              </h3>
-              <UserMinus size={16} color="var(--danger)" style={{ position: 'absolute', top: '20px', right: '20px', opacity: 0.2 }} />
+              <div className="attendance-kpi-pills">
+                <span className="att-pill att-pill-absent">{dayAttendance.filter((a) => a.status === 'Absent').length} Absent</span>
+                <span className="att-pill att-pill-leave">{dayAttendance.filter((a) => a.status === 'Leave').length} Leave</span>
+                <span className="att-pill att-pill-unmarked">{unmarkedCount} Unmarked</span>
+              </div>
+              <UserMinus size={16} color="var(--danger)" style={{ position: 'absolute', top: '16px', right: '16px', opacity: 0.25 }} />
             </div>
           </div>
 
           {success && (
-            <div className="form-info-banner" style={{ background: 'var(--success)', color: '#fff', border: 'none' }}>
+            <div className="form-info-banner" style={{ background: 'var(--success)', color: '#fff', border: 'none', marginBottom: '16px' }}>
               <ShieldCheck size={18} /> {success}
             </div>
           )}
 
           {activeEmployees.length === 0 ? (
-            <div className="compliance-card" style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-dim)', marginTop: '20px' }}>
+            <div className="compliance-card" style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-dim)' }}>
               <Users size={36} style={{ opacity: 0.25, marginBottom: '10px' }} />
               <p style={{ margin: 0, fontWeight: 700 }}>No active staff members found.</p>
               <p style={{ margin: '4px 0 0', fontSize: '0.84rem' }}>Register active employees under Staff &amp; CRM → Our Team first.</p>
             </div>
+          ) : filteredDailyEmployees.length === 0 ? (
+            <div className="compliance-card" style={{ padding: '32px 20px', textAlign: 'center', color: 'var(--text-dim)' }}>
+              <Search size={30} style={{ opacity: 0.25, marginBottom: '8px' }} />
+              <p style={{ margin: 0, fontWeight: 700 }}>No staff members match "{dailySearch}".</p>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => setDailySearch('')}
+                style={{ marginTop: '12px', height: '36px', padding: '0 14px', fontSize: '0.8rem' }}
+              >
+                Clear Search
+              </button>
+            </div>
           ) : (
-            <div className="attendance-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '16px', marginTop: '20px' }}>
-              {activeEmployees.map((emp) => {
+            <div className="attendance-grid">
+              {filteredDailyEmployees.map((emp) => {
                 const status = getStatus(emp.name);
                 const mCount = cardCountsByEmployee[emp.name] || { Present: 0, Absent: 0, Leave: 0, total: 0 };
                 const btnBase = {
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '5px',
-                  padding: '7px 12px',
+                  height: '38px',
+                  padding: '0 12px',
                   borderRadius: '10px',
-                  fontSize: '0.76rem',
+                  fontSize: '0.78rem',
                   fontWeight: 700,
                   cursor: 'pointer',
                   border: '1.5px solid var(--border)',
@@ -706,22 +780,13 @@ const AttendanceBook = ({ mode = 'daily' }) => {
                 };
 
                 return (
-                  <div
-                    key={emp._id}
-                    className="summary-item"
-                    style={{
-                      flexDirection: 'column',
-                      alignItems: 'stretch',
-                      gap: '12px',
-                      padding: '18px 20px'
-                    }}
-                  >
+                  <div key={emp._id} className="attendance-staff-card">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
                       <div style={{ minWidth: 0 }}>
-                        <p style={{ fontWeight: 800, fontSize: '0.96rem', color: 'var(--text-main)', margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        <p style={{ fontWeight: 800, fontSize: '0.98rem', color: 'var(--text-main)', margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {emp.name}
                         </p>
-                        <p style={{ fontSize: '0.73rem', color: 'var(--text-dim)', margin: '2px 0 0', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                        <p style={{ fontSize: '0.72rem', color: 'var(--text-dim)', margin: '2px 0 0', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                           {emp.role}
                         </p>
                       </div>
@@ -742,23 +807,9 @@ const AttendanceBook = ({ mode = 'daily' }) => {
                     </div>
 
                     {/* Monthly Attendance Count Strip */}
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: '6px',
-                        padding: '8px 10px',
-                        borderRadius: '10px',
-                        background: 'var(--bg-main)',
-                        border: '1px solid var(--border-soft)',
-                        fontSize: '0.75rem',
-                        fontWeight: 700
-                      }}
-                    >
-                      <span style={{ color: 'var(--text-dim)' }}>{selectedMonthLabel} Count:</span>
-                      <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                    <div className="attendance-card-count-bar">
+                      <span style={{ color: 'var(--text-dim)' }}>{selectedMonthLabel}:</span>
+                      <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
                         <span style={{ color: 'var(--success)' }}>Present: {mCount.Present}</span>
                         <span style={{ color: 'var(--danger)' }}>Absent: {mCount.Absent}</span>
                         <span style={{ color: '#d97706' }}>Leave: {mCount.Leave}</span>
@@ -770,12 +821,12 @@ const AttendanceBook = ({ mode = 'daily' }) => {
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: '4px',
-                            padding: '3px 8px',
+                            padding: '3px 9px',
                             borderRadius: '7px',
                             border: '1px solid var(--border)',
                             background: 'var(--bg-card)',
                             color: 'var(--primary)',
-                            fontSize: '0.7rem',
+                            fontSize: '0.72rem',
                             fontWeight: 700,
                             cursor: 'pointer'
                           }}
@@ -785,7 +836,7 @@ const AttendanceBook = ({ mode = 'daily' }) => {
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'nowrap' }}>
                       <button
                         type="button"
                         disabled={markingKey === `${emp.name}-Present`}
@@ -841,45 +892,55 @@ const AttendanceBook = ({ mode = 'daily' }) => {
       ) : viewMode === 'daily' && dailyTab === 'chart' ? (
         <>
           {/* ── Chart View Filters ── */}
-          <div className="book-filters">
-            <div className="bf-top-row" style={{ flexWrap: 'wrap', gap: '10px' }}>
-              <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', flex: 1 }}>
-                <select
-                  value={chartMonth}
-                  onChange={(e) => setChartMonth(e.target.value)}
-                  style={{ height: '42px', padding: '0 12px', borderRadius: '10px', border: '1.5px solid var(--border)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
-                >
-                  {MONTHS.map((m) => (
-                    <option key={m} value={m}>{m}</option>
-                  ))}
-                </select>
-                <select
-                  value={chartYear}
-                  onChange={(e) => setChartYear(e.target.value)}
-                  style={{ height: '42px', padding: '0 12px', borderRadius: '10px', border: '1.5px solid var(--border)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
-                >
-                  {years.map((y) => (
-                    <option key={y} value={y}>{y}</option>
-                  ))}
-                </select>
-                <div className="search-box-unified" style={{ flex: 1, minWidth: '180px', maxWidth: '280px' }}>
-                  <Search className="search-icon" size={18} />
+          <div className="book-filters book-filters-standalone">
+            <div className="bf-top-row" style={{ gap: '10px' }}>
+              <div className="period-filter-bar" style={{ flex: 1, width: 'auto' }}>
+                <div className="period-select-wrapper">
+                  <Calendar size={16} />
+                  <select
+                    aria-label="Filter Chart by Month"
+                    value={chartMonth}
+                    onChange={(e) => setChartMonth(e.target.value)}
+                  >
+                    {MONTHS.map((m) => (
+                      <option key={m} value={m}>{m}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="period-select-wrapper">
+                  <Filter size={16} />
+                  <select
+                    aria-label="Filter Chart by Year"
+                    value={chartYear}
+                    onChange={(e) => setChartYear(e.target.value)}
+                  >
+                    {years.map((y) => (
+                      <option key={y} value={y}>{y}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="search-box-unified" style={{ flex: '1 1 160px', minWidth: '140px', maxWidth: '260px' }}>
+                  <Search className="search-icon" size={16} />
                   <input
                     type="text"
                     placeholder="Search staff name..."
                     value={chartSearch}
                     onChange={(e) => setChartSearch(e.target.value)}
+                    style={{ height: '40px' }}
                   />
                 </div>
                 <button className="utility-icon-btn" onClick={fetchData} title="Refresh">
-                  <RefreshCw size={18} className={loading ? 'spinner' : ''} />
+                  <RefreshCw size={16} className={loading ? 'spinner' : ''} />
                 </button>
               </div>
 
-              <div className="bf-action-btns" style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <div className="bf-action-btns">
                 <button
                   type="button"
                   className="add-btn"
+                  style={{ height: '40px', padding: '0 16px', fontSize: '0.82rem' }}
                   onClick={() =>
                     generateGenericReportPDF(
                       `Staff Attendance Summary — ${chartMonth} ${chartYear}`,
@@ -896,14 +957,14 @@ const AttendanceBook = ({ mode = 'daily' }) => {
                     )
                   }
                 >
-                  <Download size={16} /> <span>Download Report</span>
+                  <Download size={15} /> <span>Download Report</span>
                 </button>
               </div>
             </div>
           </div>
 
           {/* ── Chart KPIs ── */}
-          <div className="book-summary">
+          <div className="book-summary" style={{ marginBottom: '16px' }}>
             <div className="summary-item">
               <label>Staff Tracked</label>
               <h3>{chartStaffStats.length} Members</h3>
@@ -916,10 +977,11 @@ const AttendanceBook = ({ mode = 'daily' }) => {
             </div>
             <div className="summary-item">
               <label>Absent / Leave</label>
-              <h3 style={{ color: 'var(--danger)' }}>
-                {chartTotals.absent} Absent · {chartTotals.leave} Leave
-              </h3>
-              <UserMinus size={16} color="var(--danger)" style={{ position: 'absolute', top: '20px', right: '20px', opacity: 0.2 }} />
+              <div className="attendance-kpi-pills">
+                <span className="att-pill att-pill-absent">{chartTotals.absent} Absent</span>
+                <span className="att-pill att-pill-leave">{chartTotals.leave} Leave</span>
+              </div>
+              <UserMinus size={16} color="var(--danger)" style={{ position: 'absolute', top: '16px', right: '16px', opacity: 0.25 }} />
             </div>
             <div className="summary-item">
               <label>Attendance Rate</label>
@@ -1223,117 +1285,121 @@ const AttendanceBook = ({ mode = 'daily' }) => {
       ) : (
         <>
           {/* ── Attendance Report Controls ── */}
-          <div className="book-filters">
-            <div className="bf-top-row" style={{ flexWrap: 'wrap', gap: '10px' }}>
-              <div className="tab-switcher" style={{ margin: 0 }}>
-                <button
-                  type="button"
-                  className={reportSubTab === 'summary' ? 'active-tab' : ''}
-                  onClick={() => setReportSubTab('summary')}
-                >
-                  Staff Count Summary
-                </button>
-                <button
-                  type="button"
-                  className={reportSubTab === 'logs' ? 'active-tab' : ''}
-                  onClick={() => setReportSubTab('logs')}
-                >
-                  Daily Log
-                </button>
+          <div className="book-filters book-filters-standalone">
+            <div className="bf-top-row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+              <div className="bf-search-tool-group" style={{ gap: '6px', flexWrap: 'wrap' }}>
+                <div className="search-box-unified" style={{ minWidth: '130px', maxWidth: '230px', flex: '1 1 140px' }}>
+                  <Search className="search-icon" size={16} />
+                  <input
+                    type="text"
+                    placeholder="Search staff..."
+                    value={reportSearch}
+                    onChange={(e) => setReportSearch(e.target.value)}
+                    style={{ height: '40px' }}
+                  />
+                  {reportSearch && (
+                    <button
+                      type="button"
+                      className="search-clear-btn"
+                      onClick={() => setReportSearch('')}
+                      title="Clear search"
+                    >
+                      <X size={15} />
+                    </button>
+                  )}
+                </div>
+
+                <div className="period-filter-bar" style={{ width: 'auto', gap: '6px', flexWrap: 'nowrap' }}>
+                  <div className="period-select-wrapper period-date-wrapper" style={{ width: '146px', minWidth: '146px' }}>
+                    <Calendar size={16} />
+                    <input
+                      type="date"
+                      value={reportDate}
+                      onChange={(e) => setReportDate(e.target.value)}
+                      title="Filter by specific date"
+                      aria-label="Filter report by date"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className={`period-quick-btn ${reportDate === getTodayLocalYMD() ? 'active' : ''}`}
+                    onClick={() => setReportDate(getTodayLocalYMD())}
+                    title="Show today's report"
+                  >
+                    Today
+                  </button>
+                  <button
+                    type="button"
+                    className={`period-quick-btn ${reportDate === '' ? 'active' : ''}`}
+                    onClick={() => setReportDate('')}
+                    title="Show all dates"
+                  >
+                    All
+                  </button>
+                  <button className="utility-icon-btn" onClick={fetchData} title="Refresh">
+                    <RefreshCw size={16} className={loading ? 'spinner' : ''} />
+                  </button>
+                </div>
               </div>
 
-              <select
-                value={reportMonth}
-                onChange={(e) => setReportMonth(e.target.value)}
-                style={{ height: '42px', padding: '0 12px', borderRadius: '10px', border: '1.5px solid var(--border)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
-              >
-                <option value="All">All Months</option>
-                {MONTHS.map((m) => (
-                  <option key={m} value={m}>{m}</option>
-                ))}
-              </select>
-
-              <select
-                value={reportYear}
-                onChange={(e) => setReportYear(e.target.value)}
-                style={{ height: '42px', padding: '0 12px', borderRadius: '10px', border: '1.5px solid var(--border)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
-              >
-                {years.map((y) => (
-                  <option key={y} value={y}>{y}</option>
-                ))}
-              </select>
-
-              <div className="search-box-unified" style={{ flex: 1, minWidth: '200px' }}>
-                <Search className="search-icon" size={18} />
-                <input
-                  type="text"
-                  placeholder="Search staff name..."
-                  value={reportSearch}
-                  onChange={(e) => setReportSearch(e.target.value)}
-                />
-              </div>
-
-              <div className="bf-action-btns" style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                <button className="utility-icon-btn" onClick={fetchData} title="Refresh">
-                  <RefreshCw size={18} className={loading ? 'spinner' : ''} />
-                </button>
+              <div className="bf-action-btns" style={{ gap: '6px' }}>
                 <button
                   type="button"
                   className="secondary-btn"
                   onClick={handleExportCSV}
-                  style={{ height: '42px', padding: '0 14px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                  style={{ height: '40px', padding: '0 12px', display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem' }}
                 >
-                  <FileText size={16} /> <span>CSV</span>
+                  <FileText size={15} /> <span>CSV</span>
                 </button>
                 <button
                   type="button"
                   className="add-btn"
                   onClick={handleDownloadPDF}
+                  style={{ height: '40px', padding: '0 14px', fontSize: '0.82rem' }}
                 >
-                  <Download size={16} /> <span>Download PDF</span>
+                  <Download size={15} /> <span>Download PDF</span>
                 </button>
               </div>
             </div>
           </div>
 
           {/* ── Report Summary KPIs ── */}
-          <div className="book-summary">
+          <div className="book-summary" style={{ marginBottom: '16px' }}>
             <div className="summary-item">
               <label>Total Present ({reportPeriodLabel})</label>
               <h3 style={{ color: 'var(--success)' }}>{reportTotals.present} Days</h3>
-              <UserCheck size={16} color="var(--success)" style={{ position: 'absolute', top: '20px', right: '20px', opacity: 0.2 }} />
+              <UserCheck size={16} color="var(--success)" style={{ position: 'absolute', top: '16px', right: '16px', opacity: 0.25 }} />
             </div>
             <div className="summary-item">
               <label>Total Absent / Leave</label>
-              <h3 style={{ color: 'var(--danger)' }}>
-                {reportTotals.absent} Absent · {reportTotals.leave} Leave
-              </h3>
-              <UserMinus size={16} color="var(--danger)" style={{ position: 'absolute', top: '20px', right: '20px', opacity: 0.2 }} />
+              <div className="attendance-kpi-pills">
+                <span className="att-pill att-pill-absent">{reportTotals.absent} Absent</span>
+                <span className="att-pill att-pill-leave">{reportTotals.leave} Leave</span>
+              </div>
+              <UserMinus size={16} color="var(--danger)" style={{ position: 'absolute', top: '16px', right: '16px', opacity: 0.25 }} />
             </div>
             <div className="summary-item">
               <label>Overall Attendance Rate</label>
               <h3 style={{ color: 'var(--accent)' }}>{reportTotals.avgRate}</h3>
-              <BarChart2 size={16} color="var(--accent)" style={{ position: 'absolute', top: '20px', right: '20px', opacity: 0.2 }} />
+              <BarChart2 size={16} color="var(--accent)" style={{ position: 'absolute', top: '16px', right: '16px', opacity: 0.25 }} />
             </div>
           </div>
 
-          <div className="compliance-card" style={{ marginTop: '16px' }}>
-            {reportSubTab === 'summary' ? (
-              <DataTable
-                columns={['EMPLOYEE', 'ROLE', 'PRESENT', 'ABSENT', 'LEAVE', 'TOTAL MARKED', 'ATTENDANCE %', 'REPORT']}
-                data={reportSummaryRows}
-                loading={loading}
-                emptyMessage="No attendance records found for this period."
-              />
-            ) : (
-              <DataTable
-                columns={['DATE', 'EMPLOYEE', 'ROLE', 'STATUS']}
-                data={reportLogRows}
-                loading={loading}
-                emptyMessage="No attendance logs found for this period."
-              />
-            )}
-          </div>
+          {reportSubTab === 'summary' ? (
+            <DataTable
+              columns={['EMPLOYEE', 'ROLE', 'PRESENT', 'ABSENT', 'LEAVE', 'TOTAL MARKED', 'ATTENDANCE %', 'REPORT']}
+              data={reportSummaryRows}
+              loading={loading}
+              emptyMessage="No attendance records found for this period."
+            />
+          ) : (
+            <DataTable
+              columns={['DATE', 'EMPLOYEE', 'ROLE', 'STATUS']}
+              data={reportLogRows}
+              loading={loading}
+              emptyMessage="No attendance logs found for this period."
+            />
+          )}
         </>
       )}
     </div>
