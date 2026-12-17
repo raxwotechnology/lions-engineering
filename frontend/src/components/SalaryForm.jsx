@@ -17,9 +17,13 @@ const SalaryForm = ({ onSubmit, onCancel, initialData }) => {
     basic: 0,
     hourlyEarnings: 0,
     dailyAllowance: 0,
+    otHours: 0,
+    otRate: 0,
+    otAmount: 0,
     attendanceBonus: 0,
     attendancePenalty: 0,
     incentive: 0,
+    dailyEntries: [],
     advance: 0,
     workingDays: 0,
     totalHours: 0,
@@ -28,11 +32,22 @@ const SalaryForm = ({ onSubmit, onCancel, initialData }) => {
     paymentMethod: 'Cash',
     paymentDate: new Date().toISOString().split('T')[0]
   });
+  const [dailyDraft, setDailyDraft] = useState({
+    date: new Date().toISOString().split('T')[0],
+    otHours: '',
+    otAmount: '',
+    incentive: ''
+  });
 
   useEffect(() => {
     if (initialData) {
       setFormData({
         ...initialData,
+        otHours: initialData.otHours || 0,
+        otRate: initialData.otRate || 0,
+        otAmount: initialData.otAmount || 0,
+        incentive: initialData.incentive || 0,
+        dailyEntries: Array.isArray(initialData.dailyEntries) ? initialData.dailyEntries : [],
         attendanceBonus: initialData.attendanceBonus || 0,
         attendancePenalty: initialData.attendancePenalty || 0,
         status: initialData.status || 'Pending',
@@ -167,9 +182,65 @@ const SalaryForm = ({ onSubmit, onCancel, initialData }) => {
 
   const handleChange = (e) => {
     const { name, value, type } = e.target;
-    setFormData({ 
-      ...formData, 
-      [name]: type === 'number' ? (value === '' ? '' : parseFloat(value)) : value 
+    const parsedVal = type === 'number' ? (value === '' ? '' : parseFloat(value)) : value;
+    setFormData(prev => {
+      const next = { ...prev, [name]: parsedVal };
+      if (name === 'otHours' || name === 'otRate') {
+        const hrs = parseFloat(name === 'otHours' ? parsedVal : prev.otHours) || 0;
+        const rate = parseFloat(name === 'otRate' ? parsedVal : prev.otRate) || 0;
+        if (rate > 0) {
+          next.otAmount = Math.round(hrs * rate);
+        }
+      }
+      return next;
+    });
+  };
+
+  const addDailyEntry = () => {
+    if (!dailyDraft.date) return;
+    const otHrs = parseFloat(dailyDraft.otHours) || 0;
+    const rate = parseFloat(formData.otRate) || 0;
+    const otAmt = dailyDraft.otAmount !== ''
+      ? (parseFloat(dailyDraft.otAmount) || 0)
+      : Math.round(otHrs * rate);
+    const incAmt = parseFloat(dailyDraft.incentive) || 0;
+    if (otHrs === 0 && otAmt === 0 && incAmt === 0) return;
+
+    setFormData(prev => {
+      const existing = Array.isArray(prev.dailyEntries) ? [...prev.dailyEntries] : [];
+      const idx = existing.findIndex(item => item.date === dailyDraft.date);
+      const nextEntry = { date: dailyDraft.date, otHours: otHrs, otAmount: otAmt, incentive: incAmt };
+      if (idx >= 0) existing[idx] = nextEntry;
+      else existing.push(nextEntry);
+      existing.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+
+      const sumOtHrs = existing.reduce((s, r) => s + (Number(r.otHours) || 0), 0);
+      const sumOtAmt = existing.reduce((s, r) => s + (Number(r.otAmount) || 0), 0);
+      const sumInc = existing.reduce((s, r) => s + (Number(r.incentive) || 0), 0);
+      return {
+        ...prev,
+        dailyEntries: existing,
+        otHours: sumOtHrs,
+        otAmount: sumOtAmt,
+        incentive: sumInc
+      };
+    });
+    setDailyDraft(prev => ({ ...prev, otHours: '', otAmount: '', incentive: '' }));
+  };
+
+  const removeDailyEntry = (dateStr) => {
+    setFormData(prev => {
+      const existing = (prev.dailyEntries || []).filter(item => item.date !== dateStr);
+      const sumOtHrs = existing.reduce((s, r) => s + (Number(r.otHours) || 0), 0);
+      const sumOtAmt = existing.reduce((s, r) => s + (Number(r.otAmount) || 0), 0);
+      const sumInc = existing.reduce((s, r) => s + (Number(r.incentive) || 0), 0);
+      return {
+        ...prev,
+        dailyEntries: existing,
+        otHours: sumOtHrs,
+        otAmount: sumOtAmt,
+        incentive: sumInc
+      };
     });
   };
 
@@ -181,6 +252,7 @@ const SalaryForm = ({ onSubmit, onCancel, initialData }) => {
   const netPay_val = parseVal(formData.basic) + 
                     parseVal(formData.hourlyEarnings) + 
                     parseVal(formData.dailyAllowance) + 
+                    parseVal(formData.otAmount) +
                     parseVal(formData.attendanceBonus) + 
                     parseVal(formData.incentive) - 
                     parseVal(formData.attendancePenalty) - 
@@ -190,7 +262,7 @@ const SalaryForm = ({ onSubmit, onCancel, initialData }) => {
     e.preventDefault();
     const finalData = { ...formData };
     // Ensure all numeric fields are actual numbers, not empty strings or NaN
-    ['basic', 'hourlyEarnings', 'dailyAllowance', 'attendanceBonus', 'attendancePenalty', 'incentive', 'advance', 'workingDays', 'totalHours', 'jobsCount'].forEach(field => {
+    ['basic', 'hourlyEarnings', 'dailyAllowance', 'otHours', 'otRate', 'otAmount', 'attendanceBonus', 'attendancePenalty', 'incentive', 'advance', 'workingDays', 'totalHours', 'jobsCount'].forEach(field => {
       finalData[field] = parseVal(finalData[field]);
     });
 
@@ -235,6 +307,20 @@ const SalaryForm = ({ onSubmit, onCancel, initialData }) => {
           </div>
           <div className="form-grid" style={{ marginTop: '16px' }}>
             <div className="form-group">
+              <label>OT Hours</label>
+              <input type="number" name="otHours" step="0.5" min="0" value={formData.otHours} onChange={handleChange} />
+            </div>
+            <div className="form-group">
+              <label>OT Rate (LKR/hr)</label>
+              <input type="number" name="otRate" min="0" value={formData.otRate} onChange={handleChange} />
+            </div>
+            <div className="form-group">
+              <label>OT Salary (LKR)</label>
+              <input type="number" name="otAmount" min="0" value={formData.otAmount} onChange={handleChange} />
+            </div>
+          </div>
+          <div className="form-grid" style={{ marginTop: '16px' }}>
+            <div className="form-group">
               <label>Attendance Bonus</label>
               <input type="number" name="attendanceBonus" value={formData.attendanceBonus} onChange={handleChange} />
             </div>
@@ -243,9 +329,42 @@ const SalaryForm = ({ onSubmit, onCancel, initialData }) => {
               <input type="number" name="attendancePenalty" value={formData.attendancePenalty} onChange={handleChange} />
             </div>
             <div className="form-group">
-              <label>Incentives (Manual)</label>
-              <input type="number" name="incentive" value={formData.incentive} onChange={handleChange} />
+              <label>Incentives (LKR)</label>
+              <input type="number" name="incentive" min="0" value={formData.incentive} onChange={handleChange} />
             </div>
+          </div>
+
+          <div style={{ marginTop: '16px', padding: '12px', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--bg-main)' }}>
+            <p className="form-section-title" style={{ marginBottom: '10px', fontSize: '0.78rem' }}>Daily OT &amp; Incentive Breakdown (Optional — shown by Date on Salary Sheet)</p>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+              <div className="form-group" style={{ flex: '1 1 130px', marginBottom: 0 }}>
+                <label>Date</label>
+                <input type="date" value={dailyDraft.date} onChange={e => setDailyDraft(p => ({ ...p, date: e.target.value }))} />
+              </div>
+              <div className="form-group" style={{ flex: '1 1 80px', marginBottom: 0 }}>
+                <label>OT Hrs</label>
+                <input type="number" step="0.5" min="0" placeholder="0" value={dailyDraft.otHours} onChange={e => setDailyDraft(p => ({ ...p, otHours: e.target.value }))} />
+              </div>
+              <div className="form-group" style={{ flex: '1 1 100px', marginBottom: 0 }}>
+                <label>OT (LKR)</label>
+                <input type="number" min="0" placeholder="Auto / 0" value={dailyDraft.otAmount} onChange={e => setDailyDraft(p => ({ ...p, otAmount: e.target.value }))} />
+              </div>
+              <div className="form-group" style={{ flex: '1 1 100px', marginBottom: 0 }}>
+                <label>Incentive (LKR)</label>
+                <input type="number" min="0" placeholder="0" value={dailyDraft.incentive} onChange={e => setDailyDraft(p => ({ ...p, incentive: e.target.value }))} />
+              </div>
+              <button type="button" className="add-btn" onClick={addDailyEntry} style={{ height: '40px', padding: '0 14px' }}>+ Add Day</button>
+            </div>
+            {(formData.dailyEntries || []).length > 0 && (
+              <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {formData.dailyEntries.map(entry => (
+                  <div key={entry.date} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem', padding: '6px 10px', borderRadius: '8px', background: 'var(--bg-card)', border: '1px solid var(--border-soft)' }}>
+                    <span><strong>{entry.date}</strong> — OT: {entry.otHours || 0}h (LKR {(entry.otAmount || 0).toLocaleString()}) · Incentive: LKR {(entry.incentive || 0).toLocaleString()}</span>
+                    <button type="button" onClick={() => removeDailyEntry(entry.date)} style={{ border: 'none', background: 'transparent', color: '#ef4444', cursor: 'pointer', fontWeight: 700 }}>Remove</button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 

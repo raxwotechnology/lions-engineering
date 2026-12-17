@@ -7,7 +7,16 @@ const SalarySchema = new mongoose.Schema({
   workingDays: { type: Number, default: 0 },
   dailyAllowance: { type: Number, default: 0 }, // workingDays * 500
   hourlyEarnings: { type: Number, default: 0 }, // totalHours * hourlyRate
+  otHours: { type: Number, default: 0 },
+  otRate: { type: Number, default: 0 },
+  otAmount: { type: Number, default: 0 },
   incentive: { type: Number, default: 0 },
+  dailyEntries: [{
+    date: { type: String },
+    otHours: { type: Number, default: 0 },
+    otAmount: { type: Number, default: 0 },
+    incentive: { type: Number, default: 0 }
+  }],
   advance: { type: Number, default: 0 },
   totalHours: { type: Number, default: 0 },
   jobsCount: { type: Number, default: 0 },

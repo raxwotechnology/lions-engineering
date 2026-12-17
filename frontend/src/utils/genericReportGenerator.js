@@ -382,3 +382,194 @@ export const generateGenericReportPDF = async (title, columns, data, orientation
     toast.error('Failed to generate PDF: ' + error.message);
   }
 };
+
+/**
+ * Generate per-employee monthly Salary Sheet PDF with daily Working Days Count, Date, and Advance breakdown.
+ */
+export const generateEmployeeSalarySheetPDF = async (sheets = [], filenameLabel = 'Salary_Sheet') => {
+  if (!Array.isArray(sheets) || sheets.length === 0) {
+    toast.error('No employee salary data to export.');
+    return;
+  }
+
+  const settings = await getDynamicSettings();
+  const companyName = (settings.companyName || DEFAULT_SETTINGS.companyName).toUpperCase();
+
+  try {
+    const doc = new jsPDF({
+      orientation: 'portrait',
+      unit: 'mm',
+      format: 'a4'
+    });
+    const pageWidth = doc.internal.pageSize.width;
+    const pageHeight = doc.internal.pageSize.height;
+
+    sheets.forEach((sheet, idx) => {
+      if (idx > 0) doc.addPage();
+
+      // Header matching clean salary sheet layout
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(17);
+      doc.setTextColor(15, 23, 42);
+      doc.text(companyName, pageWidth / 2, 16, { align: 'center', maxWidth: pageWidth - 30 });
+
+      doc.setFontSize(10);
+      doc.text('SALARY SHEET', 15, 25);
+      doc.text(`Employee Name: ${(sheet.empName || 'STAFF').toUpperCase()}${sheet.empRole ? ` (${sheet.empRole})` : ''}`, 15, 30.5);
+      doc.text(`MONTH : ${(sheet.monthLabel || '').toUpperCase()}`, 15, 36);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.2);
+      doc.text(
+        `Basic: LKR ${(sheet.basicSalary || 0).toLocaleString()}  |  Working Days: ${sheet.workingDaysCount || 0}  |  OT: LKR ${(sheet.otAmount || 0).toLocaleString()}  |  Incentive: LKR ${(sheet.incentive || 0).toLocaleString()}  |  Advance: LKR ${(sheet.totalAdvance || 0).toLocaleString()}`,
+        15,
+        41.5
+      );
+
+      const bodyRows = (sheet.dailyRows || []).map((r) => [
+        r.dateStr,
+        r.status,
+        String(r.workingCount),
+        String(r.otHours || 0),
+        (r.otAmount || 0) > 0 ? r.otAmount.toLocaleString() : '0',
+        (r.incentive || 0) > 0 ? r.incentive.toLocaleString() : '0',
+        r.advance > 0 ? r.advance.toLocaleString() : '0'
+      ]);
+
+      bodyRows.push([
+        'TOTAL',
+        `${sheet.workingDaysCount || 0} Days`,
+        String(sheet.workingDaysCount || 0),
+        String(sheet.otHours || 0),
+        (sheet.otAmount || 0).toLocaleString(),
+        (sheet.incentive || 0).toLocaleString(),
+        (sheet.totalAdvance || 0).toLocaleString()
+      ]);
+
+      const totalRowIndex = bodyRows.length - 1;
+
+      autoTable(doc, {
+        startY: 45,
+        head: [['DATE', 'STATUS', 'WORKING DAYS', 'OT (HRS)', 'OT SALARY', 'INCENTIVE', 'ADVANCE (LKR)']],
+        body: bodyRows,
+        theme: 'grid',
+        styles: {
+          lineColor: [30, 41, 59],
+          lineWidth: 0.25,
+          textColor: [15, 23, 42],
+          fontSize: 8.0,
+          cellPadding: 1.4,
+          halign: 'center',
+          valign: 'middle'
+        },
+        headStyles: {
+          fillColor: [255, 255, 255],
+          textColor: [15, 23, 42],
+          fontStyle: 'bold',
+          fontSize: 7.8,
+          cellPadding: 1.9
+        },
+        columnStyles: {
+          0: { cellWidth: 26, halign: 'center' },
+          1: { cellWidth: 26, halign: 'center' },
+          2: { cellWidth: 26, halign: 'center' },
+          3: { cellWidth: 21, halign: 'center' },
+          4: { cellWidth: 26, halign: 'center' },
+          5: { cellWidth: 26, halign: 'center' },
+          6: { cellWidth: 29, halign: 'center' }
+        },
+        didParseCell: (data) => {
+          if (data.section === 'body' && data.row.index === totalRowIndex) {
+            data.cell.styles.fillColor = [253, 224, 71];
+            data.cell.styles.fontStyle = 'bold';
+            data.cell.styles.textColor = [15, 23, 42];
+          } else if (data.section === 'body' && data.column.index === 2 && data.cell.raw === '1') {
+            data.cell.styles.fontStyle = 'bold';
+            data.cell.styles.textColor = [5, 150, 105];
+          } else if (data.section === 'body' && (data.column.index === 4 || data.column.index === 5) && data.cell.raw !== '0') {
+            data.cell.styles.fontStyle = 'bold';
+            data.cell.styles.textColor = [15, 78, 148];
+          } else if (data.section === 'body' && data.column.index === 6 && data.cell.raw !== '0') {
+            data.cell.styles.fontStyle = 'bold';
+            data.cell.styles.textColor = [185, 28, 28];
+          }
+        },
+        margin: { left: 15, right: 15, bottom: 18 }
+      });
+
+      let summaryStartY = (doc.lastAutoTable?.finalY || 220) + 6;
+      const summaryHeightNeeded = 48 + (sheet.extraEarnings > 0 ? 7 : 0) + (sheet.deduction > 0 ? 7 : 0);
+      if (summaryStartY + summaryHeightNeeded > pageHeight - 18) {
+        doc.addPage();
+        summaryStartY = 20;
+      }
+
+      const summaryRows = [
+        ['Working Days Count', `${sheet.workingDaysCount || 0} Days`],
+        ['Basic Salary', `LKR ${(sheet.basicSalary || 0).toLocaleString()}`],
+        ...(sheet.extraEarnings > 0
+          ? [['Hourly & Allowance', `LKR ${sheet.extraEarnings.toLocaleString()}`]]
+          : []),
+        [`OT Salary${sheet.otHours > 0 ? ` (${sheet.otHours} hrs)` : ''}`, `LKR ${(sheet.otAmount || 0).toLocaleString()}`],
+        ['Incentive', `LKR ${(sheet.incentive || 0).toLocaleString()}`],
+        ['Total Advance', `LKR ${(sheet.totalAdvance || 0).toLocaleString()}`],
+        ...(sheet.deduction > 0
+          ? [['Deduction / Penalty', `LKR ${sheet.deduction.toLocaleString()}`]]
+          : []),
+        ['Net Salary', `LKR ${(sheet.netSalary || 0).toLocaleString()}`]
+      ];
+
+      autoTable(doc, {
+        startY: summaryStartY,
+        body: summaryRows,
+        theme: 'grid',
+        tableWidth: 112,
+        margin: { left: (pageWidth - 112) / 2, bottom: 18 },
+        styles: {
+          lineColor: [30, 41, 59],
+          lineWidth: 0.3,
+          fontSize: 9,
+          cellPadding: 2.3,
+          textColor: [15, 23, 42]
+        },
+        columnStyles: {
+          0: { cellWidth: 68, fontStyle: 'bold', halign: 'left' },
+          1: { cellWidth: 44, fontStyle: 'bold', halign: 'right' }
+        },
+        didParseCell: (data) => {
+          if (data.section !== 'body') return;
+          const label = String(summaryRows[data.row.index]?.[0] || '');
+          if (label === 'Net Salary') {
+            data.cell.styles.fillColor = [253, 224, 71];
+          } else if (label === 'Total Advance') {
+            data.cell.styles.fillColor = [254, 226, 226];
+          } else if (data.column.index === 0) {
+            data.cell.styles.fillColor = [229, 231, 235];
+          }
+        }
+      });
+    });
+
+    // Consistent footer across all generated pages
+    const totalPages = doc.internal.getNumberOfPages();
+    const footerTitle = `${settings.companyName || DEFAULT_SETTINGS.companyName} - ${sheets[0]?.monthLabel || ''} Salary Sheet`;
+    for (let p = 1; p <= totalPages; p++) {
+      doc.setPage(p);
+      doc.setDrawColor(203, 213, 225);
+      doc.setLineDashPattern([1.5, 1.5], 0);
+      doc.line(15, pageHeight - 13, pageWidth - 15, pageHeight - 13);
+      doc.setLineDashPattern([], 0);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(100, 116, 139);
+      doc.text(footerTitle, 15, pageHeight - 8);
+      doc.text(`Page ${p} of ${totalPages}`, pageWidth - 15, pageHeight - 8, { align: 'right' });
+    }
+
+    const cleanName = String(filenameLabel || 'Salary_Sheet').replace(/[^a-z0-9_-]/gi, '_');
+    doc.save(`${cleanName}.pdf`);
+  } catch (error) {
+    console.error('Salary sheet PDF error:', error);
+    toast.error('Failed to generate Salary Sheet PDF: ' + error.message);
+  }
+};

@@ -3,7 +3,11 @@ const mongoose = require('mongoose');
 const settingSchema = new mongoose.Schema({
   companyName: { type: String, default: 'LIONS ENGINEERING & TOOL CENTER' },
   address: { type: String, default: 'No: 100/31/C/1, Weralupitiya, Avissawella.' },
+  toolRentAddress: { type: String, default: 'No: 100/31/C/1, Weralupitiya, Avissawella.' },
+  salesItemsAddress: { type: String, default: 'No:23B/3, House Scheme, Avissawella' },
   phones: [{ type: String }],
+  toolRentPhones: { type: [String], default: ['074 1620948'] },
+  salesItemsPhones: { type: [String], default: ['078 9435319', '077 2138344'] },
   email: { type: String, default: 'lionsengineeringcompany@gmail.com' },
   regNo: { type: String, default: 'WP/COL/SE/2025/00172' },
   logo: { type: String }, // Base64 or URL

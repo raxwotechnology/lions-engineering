@@ -3,9 +3,9 @@ import DataTable from './DataTable';
 import Modal from './Modal';
 import SalaryForm from './SalaryForm';
 import { salaryAPI, toolAPI, employeeAPI, bookingAPI, attendanceAPI, advanceAPI } from '../services/api';
-import { generateGenericReportPDF } from '../utils/genericReportGenerator';
+import { generateGenericReportPDF, generateEmployeeSalarySheetPDF } from '../utils/genericReportGenerator';
 import { Download, Search, RefreshCw, Calendar, Users, Wallet, TrendingUp, ShieldCheck, AlertCircle, PlusCircle, FileText, Trash2, Filter, X } from 'lucide-react';
-import { MONTHS, getYearOptions } from '../utils/periodFilter';
+import { MONTHS, getYearOptions, toLocalYMD } from '../utils/periodFilter';
 import '../styles/forms.css';
 import '../styles/books.css';
 import RecordDetails from './RecordDetails';
@@ -92,8 +92,13 @@ const SalaryBook = () => {
       });
 
       const empAtt = attendance.filter(a => {
+        if (a.employee?.trim() !== emp.name?.trim() || a.status !== 'Present') return false;
+        if (typeof a.date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(a.date)) {
+          const [yStr, mStr] = a.date.slice(0, 10).split('-');
+          return Number(yStr) === tYear && Number(mStr) - 1 === tMonthIdx;
+        }
         const d = new Date(a.date);
-        return a.employee?.trim() === emp.name.trim() && a.status === 'Present' && d.getMonth() === tMonthIdx && d.getFullYear() === tYear;
+        return !isNaN(d.getTime()) && d.getMonth() === tMonthIdx && d.getFullYear() === tYear;
       }).length;
 
       const basic = emp.basicSalary || 0;
@@ -108,21 +113,65 @@ const SalaryBook = () => {
         dailyAllowance = Math.max(empAtt, new Set(monthHires.map(h => new Date(h.date).toDateString())).size) * 500;
       }
 
-      const empAdvances = advances.filter(a => a.employee === emp.name && a.month === targetMonth).reduce((sum, a) => sum + (a.amount || 0), 0);
-      const dbRecord = dbSalaries.find(s => s.employee === emp.name && s.month === targetMonth);
+      const empAdvances = advances
+        .filter(a => a.employee?.trim() === emp.name?.trim() && a.month === targetMonth)
+        .reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
+      const dbRecord = dbSalaries.find(s => s.employee?.trim() === emp.name?.trim() && s.month === targetMonth);
       const statusVal = dbRecord?.status || 'Pending';
       if (statusFilter !== 'All' && statusVal !== statusFilter) return acc;
 
-      const netPay = (basic + hourlyEarnings + dailyAllowance) - empAdvances;
+      const finalBasic = dbRecord ? (Number(dbRecord.basic) || 0) : basic;
+      const finalHourly = dbRecord ? (Number(dbRecord.hourlyEarnings) || 0) : hourlyEarnings;
+      const finalAllowance = dbRecord ? (Number(dbRecord.dailyAllowance) || 0) : dailyAllowance;
+      const otHours = Number(dbRecord?.otHours) || 0;
+      const otRate = Number(dbRecord?.otRate) || 0;
+      const otAmount = Number(dbRecord?.otAmount) || 0;
+      const incentive = Number(dbRecord?.incentive) || 0;
+      const attendanceBonus = Number(dbRecord?.attendanceBonus) || 0;
+      const attendancePenalty = Number(dbRecord?.attendancePenalty) || 0;
+      const dailyEntries = Array.isArray(dbRecord?.dailyEntries) ? dbRecord.dailyEntries : [];
+
+      const netPay = (finalBasic + finalHourly + finalAllowance + otAmount + attendanceBonus + incentive) - attendancePenalty - empAdvances;
+
+      const rowSheetMeta = {
+        empName: emp.name,
+        empRole: emp.role || 'Staff',
+        workingDaysCount: empAtt,
+        basicAmount: finalBasic,
+        extraEarningsAmount: finalHourly + finalAllowance,
+        otHours,
+        otRate,
+        otAmount,
+        incentive,
+        attendanceBonus,
+        attendancePenalty,
+        dailyEntries,
+        advanceAmount: empAdvances,
+        netPay_val: netPay
+      };
 
       acc.push({
         _id: dbRecord ? dbRecord._id : `live-${emp.name}`,
         month: targetMonth,
+        ...rowSheetMeta,
+        statusText: statusVal,
         EMPLOYEE: <strong style={{ color: 'var(--text-main)' }}>{emp.name}</strong>,
         ROLE: <span className="status-badge status-confirmed">{emp.role || 'Staff'}</span>,
-        BASIC: <span style={{ fontWeight: 600 }}>LKR {basic.toLocaleString()}</span>,
-        HOURLY: hasJobMetrics ? <span style={{ color: 'var(--accent)' }}>LKR {hourlyEarnings.toLocaleString()}</span> : '—',
-        ALLOWANCE: hasJobMetrics ? <span style={{ color: 'var(--success)' }}>LKR {dailyAllowance.toLocaleString()}</span> : '—',
+        'WORKING DAYS': <strong style={{ color: 'var(--accent)' }}>{empAtt} Days</strong>,
+        ADVANCE: <strong style={{ color: empAdvances > 0 ? 'var(--danger)' : 'var(--text-dim)' }}>LKR {empAdvances.toLocaleString()}</strong>,
+        OT: (
+          <span style={{ fontWeight: 700, color: otAmount > 0 ? 'var(--accent)' : 'var(--text-dim)' }}>
+            LKR {otAmount.toLocaleString()}{otHours > 0 ? ` (${otHours}h)` : ''}
+          </span>
+        ),
+        INCENTIVE: (
+          <span style={{ fontWeight: 700, color: incentive > 0 ? 'var(--success)' : 'var(--text-dim)' }}>
+            LKR {incentive.toLocaleString()}
+          </span>
+        ),
+        BASIC: <span style={{ fontWeight: 600 }}>LKR {finalBasic.toLocaleString()}</span>,
+        HOURLY: hasJobMetrics ? <span style={{ color: 'var(--accent)' }}>LKR {finalHourly.toLocaleString()}</span> : '—',
+        ALLOWANCE: hasJobMetrics ? <span style={{ color: 'var(--success)' }}>LKR {finalAllowance.toLocaleString()}</span> : '—',
         HOURS: hasJobMetrics ? <span className="status-badge status-confirmed">{totalHours}h</span> : '—',
         'NET PAY': <strong style={{ color: 'var(--text-main)', fontSize: '1rem' }}>LKR {netPay.toLocaleString()}</strong>,
         STATUS: (
@@ -130,14 +179,43 @@ const SalaryBook = () => {
             {statusVal}
           </span>
         ),
-        netPay_val: netPay,
-        ACTION: canManage ? (
+        ACTION: (
           <div className="table-actions" onClick={e => e.stopPropagation()}>
-            <button className="action-icon-btn btn-details" onClick={() => handleEdit(dbRecord || { _id: `live-${emp.name}`, employee: emp.name, month: targetMonth, basic, hourlyEarnings, dailyAllowance, netPay })} title={dbRecord ? 'Edit Salary' : 'Finalize Salary'}>
-               <FileText />
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() => handleDownloadSingleSheet(rowSheetMeta)}
+              title={`Download Salary Sheet for ${emp.name}`}
+              style={{ height: '30px', padding: '0 9px', fontSize: '0.73rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}
+            >
+              <Download size={13} /> <span>Sheet</span>
             </button>
+            {canManage && (
+              <button
+                className="action-icon-btn btn-details"
+                onClick={() => handleEdit(dbRecord ? { ...dbRecord, advance: empAdvances, workingDays: empAtt } : {
+                  _id: `live-${emp.name}`,
+                  employee: emp.name,
+                  month: targetMonth,
+                  basic: finalBasic,
+                  hourlyEarnings: finalHourly,
+                  dailyAllowance: finalAllowance,
+                  workingDays: empAtt,
+                  advance: empAdvances,
+                  otHours: 0,
+                  otRate: 0,
+                  otAmount: 0,
+                  incentive: 0,
+                  dailyEntries: [],
+                  netPay
+                })}
+                title={dbRecord ? 'Edit Salary / OT / Incentive' : 'Finalize Salary / Add OT & Incentive'}
+              >
+                 <FileText />
+              </button>
+            )}
           </div>
-        ) : null
+        )
       });
       return acc;
     }, []);
@@ -162,11 +240,99 @@ const SalaryBook = () => {
     setIsModalOpen(true);
   };
 
+  const buildEmployeeSheetPayload = (row) => {
+    const parts = targetMonth.replace(',', '').split(' ');
+    const tMonthIdx = MONTHS.findIndex(m => parts[0].toLowerCase().includes(m.toLowerCase()));
+    const safeMonthIdx = tMonthIdx >= 0 ? tMonthIdx : new Date().getMonth();
+    const tYear = parseInt(parts[1], 10) || new Date().getFullYear();
+    const daysInMonth = new Date(tYear, safeMonthIdx + 1, 0).getDate();
+    const empKey = (row.empName || '').trim();
+
+    const attMap = new Map();
+    attendance.forEach((a) => {
+      if ((a.employee || '').trim() !== empKey) return;
+      const ymd = toLocalYMD(a.date);
+      if (ymd) attMap.set(ymd, a.status || '—');
+    });
+
+    const advMap = new Map();
+    advances.forEach((a) => {
+      if ((a.employee || '').trim() !== empKey) return;
+      if (a.month && a.month !== targetMonth) return;
+      const ymd = toLocalYMD(a.date);
+      if (ymd) advMap.set(ymd, (advMap.get(ymd) || 0) + (Number(a.amount) || 0));
+    });
+
+    const dailyEntryMap = new Map();
+    (row.dailyEntries || []).forEach((de) => {
+      if (de?.date) dailyEntryMap.set(de.date, de);
+    });
+
+    const monthPrefix = `${tYear}-${String(safeMonthIdx + 1).padStart(2, '0')}`;
+    const dailyRows = Array.from({ length: daysInMonth }, (_, i) => {
+      const dateStr = `${monthPrefix}-${String(i + 1).padStart(2, '0')}`;
+      const status = attMap.get(dateStr) || '—';
+      const workingCount = status === 'Present' ? 1 : 0;
+      const advance = advMap.get(dateStr) || 0;
+      const de = dailyEntryMap.get(dateStr);
+      return {
+        dateStr,
+        status,
+        workingCount,
+        advance,
+        otHours: Number(de?.otHours) || 0,
+        otAmount: Number(de?.otAmount) || 0,
+        incentive: Number(de?.incentive) || 0
+      };
+    });
+
+    return {
+      empName: row.empName,
+      empRole: row.empRole,
+      monthLabel: targetMonth,
+      basicSalary: row.basicAmount,
+      extraEarnings: (row.extraEarningsAmount || 0) + (row.attendanceBonus || 0),
+      deduction: row.attendancePenalty || 0,
+      otHours: row.otHours || 0,
+      otRate: row.otRate || 0,
+      otAmount: row.otAmount || 0,
+      incentive: row.incentive || 0,
+      workingDaysCount: row.workingDaysCount,
+      totalAdvance: row.advanceAmount,
+      netSalary: row.netPay_val,
+      dailyRows
+    };
+  };
+
+  const handleDownloadSingleSheet = (row) => {
+    const payload = buildEmployeeSheetPayload(row);
+    generateEmployeeSalarySheetPDF([payload], `Salary_Sheet_${row.empName}_${targetMonth}`);
+  };
+
   const handleExportPDF = () => {
-    const cols = roleFilter === 'All'
-      ? ['EMPLOYEE', 'ROLE', 'BASIC', 'HOURLY', 'ALLOWANCE', 'HOURS', 'NET PAY', 'STATUS']
-      : ['EMPLOYEE', 'BASIC', 'HOURLY', 'ALLOWANCE', 'HOURS', 'NET PAY', 'STATUS'];
-    generateGenericReportPDF(`Payroll Report - ${targetMonth}`, cols, processedSalaries);
+    if (viewTab === 'advances') {
+      const advRows = filteredAdvances.map((a) => ({
+        DATE: new Date(a.date).toLocaleDateString(),
+        EMPLOYEE: a.employee || '—',
+        AMOUNT: `LKR ${(Number(a.amount) || 0).toLocaleString()}`,
+        REMARKS: a.remarks || '—'
+      }));
+      const totalAdv = filteredAdvances.reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
+      advRows.push({
+        DATE: 'TOTAL',
+        EMPLOYEE: `${filteredAdvances.length} Records`,
+        AMOUNT: `LKR ${totalAdv.toLocaleString()}`,
+        REMARKS: ''
+      });
+      generateGenericReportPDF(`Salary Advances Report - ${targetMonth}`, ['DATE', 'EMPLOYEE', 'AMOUNT', 'REMARKS'], advRows);
+      return;
+    }
+
+    const sheets = processedSalaries.map(buildEmployeeSheetPayload);
+    const filename = sheets.length === 1
+      ? `Salary_Sheet_${sheets[0].empName}_${targetMonth}`
+      : `Salary_Sheets_${targetMonth}`;
+    generateEmployeeSalarySheetPDF(sheets, filename);
   };
 
   const years = useMemo(() => getYearOptions(), []);
@@ -205,8 +371,14 @@ const SalaryBook = () => {
             </div>
           </div>
 
-          <button className="utility-icon-btn" onClick={handleExportPDF} title="Download Payroll Report">
-            <Download size={18} />
+          <button
+            type="button"
+            className="add-btn"
+            onClick={handleExportPDF}
+            title="Download Salary Sheet PDF"
+            style={{ height: '40px', padding: '0 14px', fontSize: '0.82rem', whiteSpace: 'nowrap' }}
+          >
+            <Download size={16} /> <span>{viewTab === 'advances' ? 'Download Advances' : 'Download Salary Sheet'}</span>
           </button>
           <button className="utility-icon-btn" onClick={fetchBaseData} title="Refresh">
             <RefreshCw size={18} className={loading ? 'spinner' : ''} />
@@ -336,8 +508,8 @@ const SalaryBook = () => {
       {viewTab !== 'advances' ? (
         <DataTable
           columns={roleFilter === 'All'
-            ? ['EMPLOYEE', 'ROLE', 'BASIC', 'HOURLY', 'ALLOWANCE', 'HOURS', 'NET PAY', 'STATUS', 'ACTION']
-            : ['EMPLOYEE', 'BASIC', 'HOURLY', 'ALLOWANCE', 'HOURS', 'NET PAY', 'STATUS', 'ACTION']}
+            ? ['EMPLOYEE', 'ROLE', 'WORKING DAYS', 'BASIC', 'OT', 'INCENTIVE', 'ADVANCE', 'HOURLY', 'ALLOWANCE', 'HOURS', 'NET PAY', 'STATUS', 'ACTION']
+            : ['EMPLOYEE', 'WORKING DAYS', 'BASIC', 'OT', 'INCENTIVE', 'ADVANCE', 'HOURLY', 'ALLOWANCE', 'HOURS', 'NET PAY', 'STATUS', 'ACTION']}
           data={processedSalaries}
           loading={loading}
           onRowClick={(r) => { setSelectedRecord(r); setViewModalOpen(true); }}

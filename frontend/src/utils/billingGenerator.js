@@ -715,6 +715,43 @@ const resolveInvoicePaperFormat = (settings, mode, options = {}) => {
   return 'a4';
 };
 
+const DEFAULT_SALES_ADDRESS = 'No:23B/3, House Scheme, Avissawella';
+const DEFAULT_SALES_PHONES = ['078 9435319', '077 2138344'];
+
+const resolveShopAddressForInvoice = (settings = {}, { isSoldOnly = false, isMixed = false } = {}) => {
+  const defaultAddr = settings.address || COMPANY_DETAILS.address;
+  const rentAddr = (settings.toolRentAddress || defaultAddr || '').trim();
+  const salesAddr = (settings.salesItemsAddress || DEFAULT_SALES_ADDRESS || '').trim();
+
+  if (isSoldOnly) {
+    return salesAddr || rentAddr || defaultAddr;
+  }
+  if (isMixed && salesAddr && rentAddr && salesAddr !== rentAddr) {
+    return `Tool Rent: ${rentAddr} | Sales: ${salesAddr}`;
+  }
+  return rentAddr || salesAddr || defaultAddr;
+};
+
+const resolveShopPhonesForInvoice = (settings = {}, { isSoldOnly = false, isMixed = false } = {}) => {
+  const fallbackPhones = (
+    Array.isArray(settings.phones) && settings.phones.length > 0
+      ? settings.phones
+      : (settings.phone ? [settings.phone] : COMPANY_DETAILS.phones)
+  ).map((p) => String(p || '').trim()).filter(Boolean);
+
+  const rentPhones = (Array.isArray(settings.toolRentPhones) ? settings.toolRentPhones : [])
+    .map((p) => String(p || '').trim()).filter(Boolean);
+  const salesPhones = (Array.isArray(settings.salesItemsPhones) ? settings.salesItemsPhones : [])
+    .map((p) => String(p || '').trim()).filter(Boolean);
+
+  const resolvedRent = rentPhones.length > 0 ? rentPhones : fallbackPhones;
+  const resolvedSales = salesPhones.length > 0 ? salesPhones : DEFAULT_SALES_PHONES;
+
+  if (isSoldOnly) return resolvedSales;
+  if (isMixed) return [...new Set([...resolvedRent, ...resolvedSales])];
+  return resolvedRent;
+};
+
 const renderDotMatrixHalfInvoice = ({ invoice, settings, mode }) => {
   // 8.5" x 5.5" printable frame inside 9.5" x 5.5" midcut 2-ply tractor paper
   // Keep horizontal content <= 195.9mm (well inside Epson LQ-310 203.2mm max printable width)
@@ -731,11 +768,10 @@ const renderDotMatrixHalfInvoice = ({ invoice, settings, mode }) => {
     (!invoice.items || invoice.items.length === 0) &&
     (!invoice.accessories || invoice.accessories.length === 0) &&
     hasSoldItems;
+  const isMixed = hasSoldItems && !isSoldOnly;
+  const billAddress = resolveShopAddressForInvoice(settings, { isSoldOnly, isMixed });
 
-  const rawPhones = (settings.phones && settings.phones.length > 0
-    ? settings.phones
-    : (settings.phone ? [settings.phone] : COMPANY_DETAILS.phones)
-  ).filter(Boolean);
+  const rawPhones = resolveShopPhonesForInvoice(settings, { isSoldOnly, isMixed });
   const phoneDisplay = rawPhones.slice(0, 3).join(' | ') || COMPANY_DETAILS.phones[0];
 
   const storedUserName = typeof localStorage !== 'undefined' ? localStorage.getItem('raxwo_user_name') : '';
@@ -756,7 +792,7 @@ const renderDotMatrixHalfInvoice = ({ invoice, settings, mode }) => {
   doc.setFontSize(7.2);
   doc.setTextColor(...muted);
   let leftHeaderY = 12.0;
-  const addrLines = doc.splitTextToSize(settings.address || COMPANY_DETAILS.address, 114).slice(0, 2);
+  const addrLines = doc.splitTextToSize(billAddress, 114).slice(0, 2);
   doc.text(addrLines, marginX, leftHeaderY, { lineHeightFactor: 1.15 });
   leftHeaderY += addrLines.length * 3.3;
 
@@ -1152,8 +1188,12 @@ export const generateInvoicePDF = async (invoice, mode = 'download', options = {
       (!invoice.items || invoice.items.length === 0) &&
       (!invoice.accessories || invoice.accessories.length === 0) &&
       hasSoldItems;
+    const isMixed = hasSoldItems && !isSoldOnly;
+    const billAddress = resolveShopAddressForInvoice(settings, { isSoldOnly, isMixed });
+    const billPhones = resolveShopPhonesForInvoice(settings, { isSoldOnly, isMixed });
+    const effectiveSettings = { ...settings, address: billAddress, phones: billPhones };
 
-    drawContactHeader(doc, settings, pageWidth);
+    drawContactHeader(doc, effectiveSettings, pageWidth);
     drawHeader(doc, isSoldOnly ? 'Sales Invoice' : 'Tool Rental Invoice', 'Official Receipt & Tax Invoice', 47);
 
     // Invoice metadata and customer details: 2 equal-width cards
@@ -1599,7 +1639,7 @@ export const generateInvoicePDF = async (invoice, mode = 'download', options = {
     const totalPages = doc.internal.getNumberOfPages();
     for (let i = 1; i <= totalPages; i++) {
       doc.setPage(i);
-      drawFooter(doc, settings, i, totalPages);
+      drawFooter(doc, effectiveSettings, i, totalPages);
     }
     finalizePdfOutput(doc, `Invoice_${invoice.invoiceNo || 'New'}.pdf`, mode);
   } catch (error) {

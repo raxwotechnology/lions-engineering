@@ -23,7 +23,11 @@ const Settings = ({ userName, userAvatar, userRole, onSettingsUpdate, onProfileU
   const [settings, setSettings] = useState({
     companyName: '',
     address: '',
+    toolRentAddress: '',
+    salesItemsAddress: '',
     phones: [],
+    toolRentPhones: [],
+    salesItemsPhones: [],
     email: '',
     regNo: '',
     logo: '',
@@ -73,6 +77,14 @@ const Settings = ({ userName, userAvatar, userRole, onSettingsUpdate, onProfileU
       else if (data.adminAvatar !== undefined) setProfileAvatar(data.adminAvatar || '');
       setSettings({
         ...data,
+        toolRentAddress: data.toolRentAddress || data.address || '',
+        salesItemsAddress: data.salesItemsAddress || 'No:23B/3, House Scheme, Avissawella',
+        toolRentPhones: (Array.isArray(data.toolRentPhones) && data.toolRentPhones.length > 0)
+          ? data.toolRentPhones
+          : (Array.isArray(data.phones) ? data.phones.slice(0, 2) : []),
+        salesItemsPhones: (Array.isArray(data.salesItemsPhones) && data.salesItemsPhones.length > 0)
+          ? data.salesItemsPhones
+          : ['078 9435319', '077 2138344'],
         invoicePaperFormat: data.invoicePaperFormat || 'dotmatrix_half',
         smsBookingTemplate: resolveBookingTemplate(
           data.smsBookingTemplate,
@@ -141,14 +153,26 @@ const Settings = ({ userName, userAvatar, userRole, onSettingsUpdate, onProfileU
         setSaving(false);
         return;
       }
-      const cleanedPhones = [
-        ...(Array.isArray(settings.phones) ? settings.phones : []),
-        ...(phoneInput.trim() ? [phoneInput.trim()] : [])
-      ]
+      const cleanList = (arr) => (Array.isArray(arr) ? arr : [])
         .map((p) => String(p || '').trim())
         .filter(Boolean);
+      const cleanedRentPhones = cleanList(settings.toolRentPhones);
+      const cleanedSalesPhones = cleanList(settings.salesItemsPhones);
+      const extraPhones = [
+        ...(Array.isArray(settings.phones) ? settings.phones.slice(2) : []),
+        ...(phoneInput.trim() ? [phoneInput.trim()] : [])
+      ].map((p) => String(p || '').trim()).filter(Boolean);
+      const mergedPhones = [...new Set([...cleanedRentPhones, ...extraPhones])];
+      const cleanedPhones = mergedPhones.length > 0 ? mergedPhones : cleanedSalesPhones;
+      const rentAddr = (settings.toolRentAddress || settings.address || '').trim();
+      const salesAddr = (settings.salesItemsAddress || settings.address || '').trim();
       const payload = {
         ...settings,
+        toolRentAddress: rentAddr,
+        salesItemsAddress: salesAddr,
+        address: rentAddr || salesAddr || settings.address || '',
+        toolRentPhones: cleanedRentPhones,
+        salesItemsPhones: cleanedSalesPhones,
         phones: cleanedPhones,
         smsBookingTemplate: (settings.smsBookingTemplate || '').trim()
       };
@@ -205,12 +229,12 @@ const Settings = ({ userName, userAvatar, userRole, onSettingsUpdate, onProfileU
     readImageAsDataUrl(e, (result) => setSettings((prev) => ({ ...prev, logo: result })));
   };
 
-  const updatePrimaryPhone = (slotIndex, value) => {
+  const updateShopPhone = (fieldKey, slotIndex, value) => {
     setSettings((prev) => {
-      const current = Array.isArray(prev.phones) ? [...prev.phones] : [];
+      const current = Array.isArray(prev[fieldKey]) ? [...prev[fieldKey]] : [];
       while (current.length <= slotIndex) current.push('');
       current[slotIndex] = value;
-      return { ...prev, phones: current };
+      return { ...prev, [fieldKey]: current };
     });
   };
 
@@ -385,35 +409,72 @@ const Settings = ({ userName, userAvatar, userRole, onSettingsUpdate, onProfileU
 
           <div className="settings-section">
             <h3 className="section-title"><Globe size={18} /> Location & Contact</h3>
-            <div className="form-group">
-              <label>Business Address</label>
-              <textarea
-                className="premium-input"
-                rows="3"
-                value={settings.address}
-                onChange={(e) => setSettings({ ...settings, address: e.target.value })}
-                required
-              />
+            <div className="form-grid-2">
+              <div className="form-group">
+                <label>Tool Rent Shop Address *</label>
+                <textarea
+                  className="premium-input"
+                  rows="3"
+                  value={settings.toolRentAddress}
+                  onChange={(e) => setSettings({ ...settings, toolRentAddress: e.target.value })}
+                  placeholder="Address printed on Tool Rental bills..."
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label>Sales Items Shop Address *</label>
+                <textarea
+                  className="premium-input"
+                  rows="3"
+                  value={settings.salesItemsAddress}
+                  onChange={(e) => setSettings({ ...settings, salesItemsAddress: e.target.value })}
+                  placeholder="Address printed on Sales Item bills..."
+                  required
+                />
+              </div>
             </div>
 
             <div className="form-grid-2" style={{ marginTop: '20px' }}>
               <div className="form-group">
-                <label>Telephone Number 1</label>
+                <label>Tool Rent Telephone 1</label>
                 <input
                   type="text"
                   className="premium-input"
-                  value={settings.phones?.[0] || ''}
-                  onChange={(e) => updatePrimaryPhone(0, e.target.value)}
+                  value={settings.toolRentPhones?.[0] || ''}
+                  onChange={(e) => updateShopPhone('toolRentPhones', 0, e.target.value)}
                   placeholder="e.g. 074 1620948"
                 />
               </div>
               <div className="form-group">
-                <label>Telephone Number 2</label>
+                <label>Tool Rent Telephone 2</label>
                 <input
                   type="text"
                   className="premium-input"
-                  value={settings.phones?.[1] || ''}
-                  onChange={(e) => updatePrimaryPhone(1, e.target.value)}
+                  value={settings.toolRentPhones?.[1] || ''}
+                  onChange={(e) => updateShopPhone('toolRentPhones', 1, e.target.value)}
+                  placeholder="e.g. 077 1234567"
+                />
+              </div>
+            </div>
+
+            <div className="form-grid-2" style={{ marginTop: '16px' }}>
+              <div className="form-group">
+                <label>Sales Items Telephone 1</label>
+                <input
+                  type="text"
+                  className="premium-input"
+                  value={settings.salesItemsPhones?.[0] || ''}
+                  onChange={(e) => updateShopPhone('salesItemsPhones', 0, e.target.value)}
+                  placeholder="e.g. 074 1620948"
+                />
+              </div>
+              <div className="form-group">
+                <label>Sales Items Telephone 2</label>
+                <input
+                  type="text"
+                  className="premium-input"
+                  value={settings.salesItemsPhones?.[1] || ''}
+                  onChange={(e) => updateShopPhone('salesItemsPhones', 1, e.target.value)}
                   placeholder="e.g. 077 1234567"
                 />
               </div>
