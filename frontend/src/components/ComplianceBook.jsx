@@ -2,8 +2,23 @@ import React, { useState, useEffect } from 'react';
 import { toolAPI, markLeasePayment, renewToolDocument } from '../services/api';
 import DataTable from './DataTable';
 import Modal from './Modal';
-import { ShieldCheck, FileText, CreditCard, Calendar, Search, RefreshCw, AlertCircle, CheckCircle, XCircle, Clock, ChevronRight, Wrench, Package } from 'lucide-react';
+import { ShieldCheck, CreditCard, Calendar, Search, RefreshCw, AlertCircle, CheckCircle, XCircle, Clock, Wrench, Package } from 'lucide-react';
+import { toast } from '../utils/feedback';
+import { formatDateDMY } from '../utils/dateFormat';
+import DateInputDMY from './DateInputDMY';
 import '../styles/books.css';
+import './InventoryDashboard.css';
+
+const MAINTENANCE_STATUSES = new Set(['Maintaining', 'Maintenance', 'Under Repair', 'Repair']);
+
+const getMaintenanceCatClass = (category = '') => {
+  const cat = String(category).trim().toLowerCase();
+  if (cat.includes('electric') || cat.includes('power')) return 'inv-cat-blue';
+  if (cat.includes('kitchen') || cat.includes('wood') || cat.includes('welding')) return 'inv-cat-amber';
+  if (cat.includes('garden') || cat.includes('agri')) return 'inv-cat-green';
+  if (cat.includes('plumb') || cat.includes('water') || cat.includes('clean')) return 'inv-cat-indigo';
+  return 'inv-cat-slate';
+};
 
 const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
@@ -21,9 +36,14 @@ const ComplianceBook = () => {
   
   const [renewalModal, setRenewalModal] = useState({ isOpen: false, toolId: '', toolNumber: '', type: '', cost: '', newExpirationDate: '' });
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [activeTab, setActiveTab] = useState('warranty');
+  const [activeTab, setActiveTab] = useState('maintenance');
 
-  useEffect(() => { fetchData(); }, []);
+  useEffect(() => {
+    fetchData();
+    const onRefresh = () => fetchData();
+    window.addEventListener('raxwo_data_updated', onRefresh);
+    return () => window.removeEventListener('raxwo_data_updated', onRefresh);
+  }, []);
 
   const fetchData = async () => {
     setLoading(true);
@@ -101,10 +121,7 @@ const ComplianceBook = () => {
     }
   };
 
-  const formatDate = (d) => {
-    if (!d) return '—';
-    return new Date(d).toLocaleDateString('en-CA').replace(/-/g, '.');
-  };
+  const formatDate = (d) => formatDateDMY(d);
 
   const isExpiringSoon = (date) => {
     if (!date) return false;
@@ -117,11 +134,34 @@ const ComplianceBook = () => {
 
   const fmt = (v) => `LKR ${(v || 0).toLocaleString()}`;
 
-  const filteredTools = tools.filter(t => (t.number || '').toLowerCase().includes(searchTerm.toLowerCase()));
+  const filteredTools = tools.filter(t => {
+    const q = searchTerm.toLowerCase().trim();
+    if (!q) return true;
+    return (
+      (t.number || '').toLowerCase().includes(q) ||
+      (t.model || '').toLowerCase().includes(q) ||
+      (t.category || '').toLowerCase().includes(q)
+    );
+  });
+
+  const maintenanceTools = filteredTools.filter(t => MAINTENANCE_STATUSES.has(t.status));
+  const totalMaintenanceCount = tools.filter(t => MAINTENANCE_STATUSES.has(t.status)).length;
+
+  const handleMarkAvailable = async (tool) => {
+    setErrorMsg('');
+    try {
+      await toolAPI.update(tool._id, { status: 'Available' });
+      toast.success(`${tool.number} marked as Available.`);
+      await fetchData();
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.message || 'Failed to update tool status');
+    }
+  };
 
   const tabs = [
+    { id: 'maintenance', label: 'Under Maintenance', icon: Wrench, color: '#D97706', count: totalMaintenanceCount },
     { id: 'warranty', label: 'Warranty', icon: ShieldCheck, color: '#2563EB' },
-    { id: 'nextService', label: 'Next Service', icon: Wrench, color: '#10B981' },
+    { id: 'nextService', label: 'Next Service', icon: Clock, color: '#10B981' },
     { id: 'lastService', label: 'Last Service', icon: Calendar, color: '#F59E0B' },
     { id: 'leasing', label: 'Leasing Plan', icon: CreditCard, color: '#8B5CF6' },
   ];
@@ -191,6 +231,21 @@ const ComplianceBook = () => {
           <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`compliance-tab-btn ${activeTab === tab.id ? 'active' : ''}`}>
             <tab.icon size={20} />
             <span>{tab.label}</span>
+            {typeof tab.count === 'number' && tab.count > 0 && (
+              <span
+                style={{
+                  marginLeft: '4px',
+                  padding: '2px 7px',
+                  borderRadius: '999px',
+                  fontSize: '0.7rem',
+                  fontWeight: 800,
+                  background: activeTab === tab.id ? 'rgba(255,255,255,0.22)' : '#fef3c7',
+                  color: activeTab === tab.id ? '#fff' : '#b45309'
+                }}
+              >
+                {tab.count}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -204,7 +259,78 @@ const ComplianceBook = () => {
 
       {/* ── Tab Content ── */}
       <div className="compliance-content">
-        {activeTab !== 'leasing' ? (
+        {activeTab === 'maintenance' ? (
+          <div className="compliance-card">
+            <div className="card-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <Wrench size={24} color="#D97706" />
+                <h3>Tools in Maintenance &amp; Repair</h3>
+              </div>
+              <span className="status-badge status-confirmed">{maintenanceTools.length} {maintenanceTools.length === 1 ? 'Tool' : 'Tools'}</span>
+            </div>
+            <DataTable
+              columns={['TOOL ID / SERIAL', 'MODEL', 'CATEGORY', 'QUANTITY', 'LAST SERVICE', 'STATUS', 'ACTION']}
+              emptyMessage="No tools are currently marked as Maintaining or Under Repair."
+              data={maintenanceTools.map(t => {
+                const isRepair = ['Under Repair', 'Repair'].includes(t.status);
+                return {
+                  'TOOL ID / SERIAL': <strong className="inv-tool-id">{t.number}</strong>,
+                  'MODEL': <span className="inv-tool-model">{t.model || '—'}</span>,
+                  'CATEGORY': (
+                    <span className={`inv-cat-pill ${getMaintenanceCatClass(t.category)}`}>
+                      {(t.category || 'GENERAL').toUpperCase()}
+                    </span>
+                  ),
+                  'QUANTITY': (
+                    <span className={`inv-qty-pill ${(t.stock ?? 0) > 0 ? 'has-stock' : 'no-stock'}`}>
+                      {t.stock ?? 0}
+                    </span>
+                  ),
+                  'LAST SERVICE': <span style={{ color: 'var(--text-dim)', fontWeight: 600 }}>{formatDate(t.lastServiceDate)}</span>,
+                  'STATUS': (
+                    <span className={`inv-status-pill ${isRepair ? 'is-danger' : 'is-maintaining'}`} style={{ cursor: 'default' }}>
+                      <span className="inv-status-dot" />
+                      <span>{t.status}</span>
+                    </span>
+                  ),
+                  'ACTION': (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'nowrap', whiteSpace: 'nowrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => handleRenewClick(t, 'lastService')}
+                        className="utility-icon-btn"
+                        style={{ padding: '6px 12px', fontSize: '0.75rem', height: 'auto', width: 'auto', gap: '5px', whiteSpace: 'nowrap' }}
+                      >
+                        <Wrench size={12} /> Log Service
+                      </button>
+                      {canManage && (
+                        <button
+                          type="button"
+                          onClick={() => handleMarkAvailable(t)}
+                          className="utility-icon-btn"
+                          style={{
+                            padding: '6px 12px',
+                            fontSize: '0.75rem',
+                            height: 'auto',
+                            width: 'auto',
+                            gap: '5px',
+                            whiteSpace: 'nowrap',
+                            background: '#dcfce7',
+                            color: '#047857',
+                            borderColor: '#bbf7d0'
+                          }}
+                        >
+                          <CheckCircle size={12} /> Mark Available
+                        </button>
+                      )}
+                    </div>
+                  )
+                };
+              })}
+              loading={loading}
+            />
+          </div>
+        ) : activeTab !== 'leasing' ? (
           <div className="compliance-card">
             <div className="card-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -321,17 +447,12 @@ const ComplianceBook = () => {
            <div style={{ background: 'var(--bg-card)', padding: '20px', borderRadius: '16px', border: '1px solid var(--border-soft)', boxShadow: '0 4px 20px rgba(0,0,0,0.03)', display: 'flex', flexDirection: 'column', gap: '15px' }}>
              <div>
                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: 'var(--text-dim)', marginBottom: '6px' }}>New {renewalModal.type} Date *</label>
-               <div style={{ position: 'relative' }}>
-                  <Calendar size={18} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: 'var(--accent)' }} />
-                  <input 
-                     type="date" required 
-                     value={renewalModal.newExpirationDate} 
-                     onChange={e => setRenewalModal({ ...renewalModal, newExpirationDate: e.target.value })} 
-                     style={{ width: '100%', padding: '14px 14px 14px 44px', borderRadius: '12px', border: '1px solid var(--border)', background: 'var(--bg-main)', fontSize: '0.95rem', color: 'var(--text-main)', outline: 'none', transition: 'border-color 0.2s', boxSizing: 'border-box' }}
-                     onFocus={e => e.target.style.borderColor = 'var(--accent)'}
-                     onBlur={e => e.target.style.borderColor = 'var(--border)'}
-                  />
-               </div>
+               <DateInputDMY
+                 required
+                 value={renewalModal.newExpirationDate}
+                 onChange={e => setRenewalModal({ ...renewalModal, newExpirationDate: e.target.value })}
+                 style={{ height: '48px', borderRadius: '12px', fontSize: '0.95rem' }}
+               />
              </div>
 
              <div>

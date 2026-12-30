@@ -11,6 +11,7 @@ import { generateGenericReportPDF } from '../utils/genericReportGenerator';
 import '../styles/forms.css';
 import '../styles/books.css';
 import { confirmDialog, toast } from '../utils/feedback';
+import { formatDateDMY } from '../utils/dateFormat';
 
 const toNum = (v) => {
   if (v == null || v === '') return 0;
@@ -271,16 +272,7 @@ const InvoiceBook = ({ initialTab, navContext }) => {
         rawData: enrichedInv,
         invoiceNo_disp: <strong style={{ color: 'var(--text-main)' }}>{inv.invoiceNo}</strong>,
         CASHIER: cashierName,
-        date_disp: inv.date
-          ? (() => {
-              const d = new Date(inv.date);
-              if (isNaN(d.getTime())) return '—';
-              const year = d.getFullYear();
-              const month = String(d.getMonth() + 1).padStart(2, '0');
-              const day = String(d.getDate()).padStart(2, '0');
-              return `${year}/${month}/${day}`;
-            })()
-          : '—',
+        date_disp: formatDateDMY(inv.date),
         TOTAL: <strong style={{ color: 'var(--accent)' }}>{fmtMoney(total)}</strong>,
         BALANCE: <strong style={{ color: balance > 0 ? 'var(--danger)' : 'var(--success)' }}>{fmtMoney(balance)}</strong>,
         status_disp: (
@@ -349,16 +341,7 @@ const InvoiceBook = ({ initialTab, navContext }) => {
       return {
         ...pay,
         rawData: pay,
-        date_disp: pay.date
-          ? (() => {
-              const d = new Date(pay.date);
-              if (isNaN(d.getTime())) return '—';
-              const year = d.getFullYear();
-              const month = String(d.getMonth() + 1).padStart(2, '0');
-              const day = String(d.getDate()).padStart(2, '0');
-              return `${year}/${month}/${day}`;
-            })()
-          : '—',
+        date_disp: formatDateDMY(pay.date),
         CLIENT: pay.client || '—',
         'INV#': <strong style={{ color: 'var(--text-dim)' }}>{pay.invoiceNo || '—'}</strong>,
         CASHIER: cashierName,

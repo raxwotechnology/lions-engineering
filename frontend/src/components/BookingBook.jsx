@@ -1,18 +1,15 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import DataTable from './DataTable';
-import { Edit } from "lucide-react";
 import Modal from './Modal';
 import CheckoutModal from './CheckoutModal';
 import BookingForm from './BookingForm';
 import RecordDetails from './RecordDetails';
-import ToolDropdownCell from './ToolDropdownCell';
-import { bookingAPI, clientAPI, invoiceAPI } from '../services/api';
+import { bookingAPI, clientAPI } from '../services/api';
 import api from '../services/api';
-import { generatePDFReport } from '../utils/reportGenerator';
 import { generateInvoicePDF } from '../utils/billingGenerator';
 import { generateGenericReportPDF } from '../utils/genericReportGenerator';
 import InvoiceForm from './InvoiceForm';
-import { Download, Eye, Search, PlusCircle, RefreshCw, Filter, Calendar as CalIcon, ChevronRight, TrendingUp, Clock, CheckCircle, AlertCircle, Package, Bell, Trash2, Printer, FileText, UserPlus, Users, X, DollarSign, Send, MessageCircle, Calendar } from 'lucide-react';
+import { Download, Eye, Search, PlusCircle, RefreshCw, TrendingUp, Clock, CheckCircle, AlertCircle, Package, Bell, Trash2, Printer, FileText, Users, X, Send, MessageCircle, Calendar, Pencil, MoreVertical } from 'lucide-react';
 import '../styles/forms.css';
 import '../styles/books.css';
 import { calculateBookingCosts } from '../utils/bookingCalculations';
@@ -55,6 +52,41 @@ const BookingBook = ({ setActiveTab }) => {
   // Auto Invoice Modal
   const [autoInvoiceModalOpen, setAutoInvoiceModalOpen] = useState(false);
   const [autoInvoice, setAutoInvoice] = useState(null);
+  const [openMenu, setOpenMenu] = useState(null);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const closeMenu = () => setOpenMenu(null);
+    const onKey = (e) => { if (e.key === 'Escape') setOpenMenu(null); };
+    window.addEventListener('click', closeMenu);
+    window.addEventListener('scroll', closeMenu, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', closeMenu);
+      window.removeEventListener('scroll', closeMenu, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [openMenu]);
+
+  const handleToggleMenu = (e, record) => {
+    e.stopPropagation();
+    const id = record._id || record.displayId;
+    if (openMenu && openMenu.id === id) {
+      setOpenMenu(null);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const menuHeight = 225;
+    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const openUpward = spaceBelow < menuHeight && spaceAbove > spaceBelow;
+    setOpenMenu({
+      id,
+      record,
+      top: openUpward ? Math.max(12, rect.top - menuHeight - 6) : Math.min(rect.bottom + 6, window.innerHeight - menuHeight - 12),
+      right: Math.max(12, window.innerWidth - rect.right)
+    });
+  };
 
   const handlePrint = async (booking) => {
     try {
@@ -97,7 +129,7 @@ const BookingBook = ({ setActiveTab }) => {
     setViewModalOpen(true);
   };
 
-  const tableColumns = ['INV#', 'CUSTOMER', 'TOOL', 'PICKUP', 'RETURN', 'DAYS', 'TOTAL', 'PAID', 'BALANCE', 'STATUS', 'ACTION'];
+  const tableColumns = ['BOOKING', 'PICKUP', 'RETURN', 'DAYS', 'TOTAL', 'PAID', 'BALANCE', 'STATUS', 'ACTION'];
 
   useEffect(() => { 
     fetchBookings(); 
@@ -564,6 +596,13 @@ const BookingBook = ({ setActiveTab }) => {
 
   return (
     <div className="book-container">
+      {/* ── Header ── */}
+      <div className="book-header" style={{ marginBottom: '10px' }}>
+        <div className="header-title">
+          <h2>Rentals &amp; Bookings</h2>
+        </div>
+        <p className="header-subtitle">Reservations &amp; Dispatch</p>
+      </div>
 
       {/* ── Summary ── */}
       <div className="book-summary">
@@ -586,41 +625,53 @@ const BookingBook = ({ setActiveTab }) => {
 
       {/* ── Unified Filters & Search Bar ── */}
       <div className="book-filters">
-        {/* ─ Row 1: Search + Action Buttons ─ */}
+        {/* ─ Row 1: Search + Payment Filter + Action Buttons ─ */}
         <div className="bf-top-row">
-          <div className="search-box-unified" style={{ position: 'relative' }}>
-            {loadingClient
-              ? <RefreshCw className="search-icon spinner" size={18} />
-              : <Search className="search-icon" size={18} />}
-            <input
-              type="text"
-              placeholder="Search by customer name, tool ID, booking ID..."
-              value={searchQuery}
-              onChange={e => handleUnifiedSearch(e.target.value)}
-              onFocus={() => searchQuery && setShowSuggestions(true)}
-              onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
-              autoComplete="off"
-            />
-            {searchQuery && (
-              <button
-                className="search-clear-btn"
-                onClick={() => { setSearchQuery(''); setClientDetails(null); setClientPanelOpen(false); setShowSuggestions(false); }}
-                title="Clear search"
-              >
-                <X size={16} />
-              </button>
-            )}
-            {/* Autocomplete dropdown */}
-            {showSuggestions && clientSuggestions.length > 0 && (
-              <ul className="search-suggestions">
-                {clientSuggestions.map(name => (
-                  <li key={name} onMouseDown={() => handleSuggestionSelect(name)}>
-                    <Users size={14} />
-                    <span>{name}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+          <div className="bf-search-tool-group">
+            <div className="search-box-unified" style={{ position: 'relative' }}>
+              {loadingClient
+                ? <RefreshCw className="search-icon spinner" size={18} />
+                : <Search className="search-icon" size={18} />}
+              <input
+                type="text"
+                placeholder="Search by customer name, tool ID, booking ID..."
+                value={searchQuery}
+                onChange={e => handleUnifiedSearch(e.target.value)}
+                onFocus={() => searchQuery && setShowSuggestions(true)}
+                onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
+                autoComplete="off"
+              />
+              {searchQuery && (
+                <button
+                  className="search-clear-btn"
+                  onClick={() => { setSearchQuery(''); setClientDetails(null); setClientPanelOpen(false); setShowSuggestions(false); }}
+                  title="Clear search"
+                >
+                  <X size={16} />
+                </button>
+              )}
+              {/* Autocomplete dropdown */}
+              {showSuggestions && clientSuggestions.length > 0 && (
+                <ul className="search-suggestions">
+                  {clientSuggestions.map(name => (
+                    <li key={name} onMouseDown={() => handleSuggestionSelect(name)}>
+                      <Users size={14} />
+                      <span>{name}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <select
+              className="bf-tool-select"
+              aria-label="Filter by Payment Status"
+              value={paymentFilter}
+              onChange={e => setPaymentFilter(e.target.value)}
+            >
+              <option value="All">All Payments</option>
+              <option value="Paid">Paid</option>
+              <option value="Unpaid">Unpaid</option>
+            </select>
           </div>
 
           <div className="bf-action-btns">
@@ -644,19 +695,12 @@ const BookingBook = ({ setActiveTab }) => {
           </div>
         </div>
 
-        {/* ─ Row 2: Status & Payment Tabs ─ */}
+        {/* ─ Row 2: Status Tabs ─ */}
         <div className="bf-tabs-row">
           <div className="tab-switcher" style={{ margin: 0 }}>
             {['All', 'Overdue', 'Confirmed', 'Active', 'Returned', 'Returned (Unpaid)', 'Cancelled', 'Completed'].map(s => (
               <button key={s} onClick={() => setStatusFilter(s)} className={statusFilter === s ? 'active-tab' : ''}>
                 {s === 'Overdue' && overdueCount > 0 ? `Overdue (${overdueCount})` : s}
-              </button>
-            ))}
-          </div>
-          <div className="tab-switcher" style={{ margin: 0 }}>
-            {['All', 'Paid', 'Unpaid'].map(s => (
-              <button key={s} onClick={() => setPaymentFilter(s)} className={paymentFilter === s ? 'active-tab' : ''}>
-                {s === 'All' ? 'All Payments' : s}
               </button>
             ))}
           </div>
@@ -703,194 +747,116 @@ const BookingBook = ({ setActiveTab }) => {
         )}
       </div>
 
-      {overdueCount > 0 && statusFilter !== 'Overdue' && (
-        <div
-          className="form-info-banner"
-          style={{
-            background: 'rgba(239, 68, 68, 0.1)',
-            color: '#dc2626',
-            border: '1px solid rgba(239, 68, 68, 0.35)',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '10px'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <AlertCircle size={18} />
-            <span>
-              <strong>{overdueCount} Overdue Return{overdueCount > 1 ? 's' : ''}:</strong> Return date passed and tools are still not returned.
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('Overdue')}
-            style={{
-              padding: '5px 12px',
-              borderRadius: '8px',
-              border: 'none',
-              background: '#ef4444',
-              color: '#fff',
-              fontSize: '0.78rem',
-              fontWeight: 700,
-              cursor: 'pointer'
-            }}
-          >
-            Show Overdue Only
-          </button>
-        </div>
-      )}
-
       {success && <div className="form-info-banner" style={{ background: 'var(--success)', color: '#fff', border: 'none' }}><CheckCircle size={18} /> {success}</div>}
       {error && <div className="form-info-banner" style={{ background: 'var(--danger)', color: '#fff', border: 'none' }}><AlertCircle size={18} /> {error}</div>}
 
-      <div className="compliance-card">
+      <div className="compliance-card bk-table-card" style={{ padding: 0, overflow: 'hidden' }}>
         <DataTable
           columns={tableColumns}
+          onRowClick={(row) => handleView(row)}
           data={filteredRecords.map(r => {
             const items = Array.isArray(r.items) && r.items.length > 0 ? r.items : null;
             const accs = Array.isArray(r.accessories) && r.accessories.length > 0 ? r.accessories : [];
             const sold = Array.isArray(r.soldItems) && r.soldItems.length > 0 ? r.soldItems : [];
             const isSoldOnly = !items && accs.length === 0 && sold.length > 0;
 
-            let toolContent;
+            const itemParts = [];
             if (items && items.length > 0) {
-              toolContent = (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxWidth: '320px' }}>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                    {items.map((it, idx) => (
-                      <div
-                        key={idx}
-                        className="tool-single-pill"
-                        title={it.model ? `${it.toolNumber} — ${it.model}` : it.toolNumber}
-                        style={{ margin: 0 }}
-                      >
-                        <Package size={12} className="tool-pill-icon" />
-                        <span className="tool-pill-number">{it.toolNumber || '—'}</span>
-                        {it.model && <span className="tool-pill-model">{it.model}</span>}
-                        {Number(it.quantity) > 1 && (
-                          <span className="tool-pill-model" style={{ fontWeight: 700 }}>x{it.quantity}</span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                  {accs.length > 0 && (
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', fontWeight: 600 }}>
-                      + {accs.map(a => `${a.name} (x${a.quantity || 1})`).join(', ')}
-                    </div>
-                  )}
-                  {sold.length > 0 && (
-                    <div style={{ fontSize: '0.72rem', color: 'var(--success)', fontWeight: 600 }}>
-                      + Sold: {sold.map(s => `${s.toolNumber || s.model} (x${s.quantity || 1})`).join(', ')}
-                    </div>
-                  )}
-                </div>
-              );
-            } else if (sold.length > 0 || accs.length > 0) {
-              toolContent = (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxWidth: '320px' }}>
-                  {sold.map((s, idx) => (
-                    <div key={`sold-${idx}`} className="tool-single-pill" style={{ margin: 0, background: 'var(--success-soft)' }}>
-                      <Package size={12} className="tool-pill-icon" />
-                      <span className="tool-pill-number">{s.toolNumber || 'SOLD'}</span>
-                      <span className="tool-pill-model">
-                        {s.model || 'Item'}{Number(s.quantity) > 1 ? ` x${s.quantity}` : ''}
-                      </span>
-                    </div>
-                  ))}
-                  {accs.length > 0 && (
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', fontWeight: 600 }}>
-                      + {accs.map(a => `${a.name} (x${a.quantity || 1})`).join(', ')}
-                    </div>
-                  )}
-                </div>
-              );
-            } else {
-              const toolObj = r.tool;
-              const toolNumber = (typeof toolObj === 'object' && toolObj) ? (toolObj.number || '') : (r.toolNo || '');
-              const model = (typeof toolObj === 'object' && toolObj) ? (toolObj.model || '') : (r.toolModel || '');
-              toolContent = (
-                <div className="tool-single-pill" title={model ? `${toolNumber} — ${model}` : toolNumber}>
-                  <Package size={13} className="tool-pill-icon" />
-                  <span className="tool-pill-number">{toolNumber || '—'}</span>
-                  {model && <span className="tool-pill-model">{model}</span>}
-                </div>
-              );
+              items.forEach((it) => {
+                const label = it.model
+                  ? `${it.model}${it.toolNumber ? ` (${it.toolNumber})` : ''}`
+                  : (it.toolNumber || 'Tool');
+                itemParts.push(Number(it.quantity) > 1 ? `${label} x${it.quantity}` : label);
+              });
             }
+            if (accs.length > 0) {
+              accs.forEach((a) => {
+                itemParts.push(Number(a.quantity) > 1 ? `${a.name} x${a.quantity}` : (a.name || 'Part'));
+              });
+            }
+            if (sold.length > 0) {
+              sold.forEach((s) => {
+                const sName = s.model || s.toolNumber || 'Item';
+                itemParts.push(Number(s.quantity) > 1 ? `${sName} x${s.quantity}` : sName);
+              });
+            }
+            if (itemParts.length === 0 && r.tool) {
+              const toolObj = r.tool;
+              const toolNum = (typeof toolObj === 'object' && toolObj) ? (toolObj.number || '') : (r.toolNo || '');
+              const toolModel = (typeof toolObj === 'object' && toolObj) ? (toolObj.model || '') : (r.toolModel || '');
+              if (toolModel || toolNum) {
+                itemParts.push(toolModel ? `${toolModel}${toolNum ? ` (${toolNum})` : ''}` : toolNum);
+              }
+            }
+
+            const itemsSummary = itemParts.join(', ') || 'Rental Order';
+            const customerSubline = `${r.clientName || 'Walk-in customer'} · ${itemsSummary}`;
+            const refCode = r.displayInvoiceNo || r.displayId || '—';
+            const pickupSlash = r.displayPickup && r.displayPickup !== '—' ? r.displayPickup.replace(/-/g, '/') : '—';
+            const returnSlash = r.displayReturn && r.displayReturn !== '—' ? r.displayReturn.replace(/-/g, '/') : '—';
+            const daysNum = Number(r.totalDays) || 1;
+            const totalAmt = Number(r.totalAmount || 0);
+            const paidAmt = Number(r.advancePayment || 0);
+            const balAmt = Math.max(0, Number(r.balanceAmount || 0));
+            const isFullyPaid = balAmt <= 0;
+            const statusText = isFullyPaid ? 'Paid' : (r.displayStatus || 'Confirmed');
+            const getStatusTone = (st) => {
+              const s = String(st).toLowerCase();
+              if (s === 'paid' || s === 'returned' || s === 'completed') return 'is-paid';
+              if (s === 'active') return 'is-active';
+              if (s === 'pending') return 'is-pending';
+              if (s === 'cancelled') return 'is-danger';
+              return 'is-confirmed';
+            };
+            const rowMenuId = r._id || r.displayId;
+            const isMenuOpen = openMenu && openMenu.id === rowMenuId;
 
             return {
               ...r,
-              'INV#': <span style={{ fontWeight: 800, color: 'var(--text-dim)' }}>{r.displayInvoiceNo || '—'}</span>,
-              CUSTOMER: <strong style={{ color: 'var(--text-main)' }}>{r.clientName || '—'}</strong>,
-              TOOL: toolContent,
-              PICKUP: r.displayPickup,
-              RETURN: isSoldOnly ? (
-                <span style={{ color: 'var(--text-dim)' }}>—</span>
-              ) : r.overdueInfo ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                  <span>{r.displayReturn}</span>
-                  <span
-                    style={{
-                      fontSize: '0.68rem',
-                      fontWeight: 800,
-                      color: '#ef4444',
-                      background: 'rgba(239, 68, 68, 0.12)',
-                      padding: '2px 7px',
-                      borderRadius: '999px',
-                      width: 'fit-content',
-                      whiteSpace: 'nowrap'
-                    }}
-                  >
-                    OVERDUE ({r.overdueInfo.overdueDays}d)
-                  </span>
+              BOOKING: (
+                <div className="bk-booking-cell" title={`${refCode}\n${customerSubline}`}>
+                  <strong className="bk-ref-id">{refCode}</strong>
+                  <span className="bk-ref-sub">{customerSubline}</span>
                 </div>
-              ) : r.displayReturn,
-              DAYS: isSoldOnly ? (
-                <span style={{ color: 'var(--text-dim)', fontWeight: 700 }}>—</span>
-              ) : (
-                <span className="status-badge status-confirmed" style={{ background: 'var(--bg-side)', color: 'var(--text-main)' }}>{r.totalDays || 1} Days</span>
               ),
-              TOTAL: <strong style={{ color: 'var(--text-main)', whiteSpace: 'nowrap' }}>LKR {Number(r.totalAmount || 0).toLocaleString()}</strong>,
-              PAID: <strong style={{ color: 'var(--success)', whiteSpace: 'nowrap' }}>LKR {Number(r.advancePayment || 0).toLocaleString()}</strong>,
+              PICKUP: <span className="bk-date-text">{pickupSlash}</span>,
+              RETURN: isSoldOnly ? (
+                <span className="bk-muted">—</span>
+              ) : r.overdueInfo ? (
+                <div className="bk-return-cell">
+                  <span className="bk-date-text">{returnSlash}</span>
+                  <span className="bk-overdue-pill">OVERDUE ({r.overdueInfo.overdueDays}D)</span>
+                </div>
+              ) : (
+                <span className="bk-date-text">{returnSlash}</span>
+              ),
+              DAYS: isSoldOnly ? (
+                <span className="bk-muted">—</span>
+              ) : (
+                <span className="bk-days-text">{daysNum} {daysNum === 1 ? 'day' : 'days'}</span>
+              ),
+              TOTAL: <strong className="bk-amt-total">LKR {totalAmt.toLocaleString()}</strong>,
+              PAID: (
+                <span className={`bk-amt-paid ${paidAmt > 0 ? 'has-paid' : ''}`}>
+                  LKR {paidAmt.toLocaleString()}
+                </span>
+              ),
               BALANCE: (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', alignItems: 'flex-end' }}>
-                  <strong style={{ color: (r.balanceAmount || 0) > 0 ? 'var(--danger)' : 'var(--accent)', whiteSpace: 'nowrap' }}>
-                    LKR {Math.max(0, r.balanceAmount || 0).toLocaleString()}
+                <div className="bk-balance-cell">
+                  <strong className={`bk-amt-balance ${balAmt > 0 ? 'has-due' : ''}`}>
+                    LKR {balAmt.toLocaleString()}
                   </strong>
-                  {Number(r.balanceAmount || 0) > 0 && Number(r.advancePayment || 0) > 0 && (
-                    <span
-                      style={{
-                        fontSize: '0.65rem',
-                        fontWeight: 800,
-                        color: '#b45309',
-                        background: '#fef3c7',
-                        padding: '1px 8px',
-                        borderRadius: '999px',
-                        whiteSpace: 'nowrap'
-                      }}
-                    >
-                      Partial Paid
-                    </span>
+                  {balAmt > 0 && paidAmt > 0 && (
+                    <span className="bk-partial-pill">Partial Paid</span>
                   )}
                 </div>
               ),
-            STATUS: (
-              Number(r.balanceAmount || 0) <= 0 ? (
-                <span
-                  className="status-badge status-paid"
-                  style={{
-                    background: 'var(--success-soft)',
-                    color: 'var(--success)',
-                    fontWeight: 800,
-                    borderRadius: '999px',
-                    padding: '6px 12px',
-                    display: 'inline-block'
-                  }}
-                >
-                  Paid
-                </span>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'center' }}>
+              STATUS: isFullyPaid ? (
+                <span className="bk-status-pill is-paid">PAID</span>
+              ) : canManage ? (
+                <div className="bk-status-select-wrap" onClick={e => e.stopPropagation()}>
                   <select
+                    className={`bk-status-pill is-select ${getStatusTone(statusText)}`}
                     value={r.displayStatus || 'Confirmed'}
                     onChange={async (e) => {
                       e.stopPropagation();
@@ -901,120 +867,149 @@ const BookingBook = ({ setActiveTab }) => {
                         toast.success('Status updated to ' + e.target.value);
                       } catch (err) { toast.error('Failed to update status.'); }
                     }}
-                    onClick={e => e.stopPropagation()}
-                    style={{
-                      border: 'none', borderRadius: '8px', padding: '5px 10px',
-                      fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer',
-                      background: r.displayStatus === 'Active' ? '#fef08a'
-                        : r.displayStatus === 'Returned' ? 'var(--success-soft)'
-                        : r.displayStatus === 'Cancelled' ? '#fee2e2' : 'var(--bg-side)',
-                      color: r.displayStatus === 'Active' ? '#854d0e'
-                        : r.displayStatus === 'Returned' ? 'var(--success)'
-                        : r.displayStatus === 'Cancelled' ? 'var(--danger)' : 'var(--text-main)'
-                    }}
+                    aria-label={`Status for ${refCode}`}
                   >
-                    <option value="Confirmed">Confirmed</option>
-                    <option value="Active">Active</option>
-                    <option value="Returned">Returned</option>
-                    <option value="Cancelled">Cancelled</option>
-                    <option value="Completed">Completed</option>
+                    <option value="Confirmed">CONFIRMED</option>
+                    <option value="Active">ACTIVE</option>
+                    <option value="Returned">RETURNED</option>
+                    <option value="Cancelled">CANCELLED</option>
+                    <option value="Completed">COMPLETED</option>
                   </select>
                   {r.displayStatus === 'Returned' && (
-                    <span style={{ color: 'var(--danger)', fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase' }}>
-                      (Unpaid)
-                    </span>
+                    <span className="bk-unpaid-sub">(Unpaid)</span>
                   )}
                 </div>
+              ) : (
+                <span className={`bk-status-pill ${getStatusTone(statusText)}`}>
+                  {String(statusText).toUpperCase()}
+                </span>
+              ),
+              ACTION: (
+                <div className="bk-row-actions" onClick={e => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    className="bk-icon-btn is-view"
+                    onClick={() => handleView(r)}
+                    title="View Details"
+                  >
+                    <Eye size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    className="bk-icon-btn"
+                    onClick={(e) => { e.stopPropagation(); handlePrint(r.rawData); }}
+                    title="Print Bill"
+                  >
+                    <Printer size={16} />
+                  </button>
+                  {canManage && (
+                    <button
+                      type="button"
+                      className="bk-icon-btn"
+                      onClick={(e) => { e.stopPropagation(); handleEdit(r); }}
+                      title="Edit Booking"
+                    >
+                      <Pencil size={15} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={`bk-icon-btn is-more ${isMenuOpen ? 'is-open' : ''}`}
+                    onClick={(e) => handleToggleMenu(e, r)}
+                    title="More options"
+                    aria-expanded={Boolean(isMenuOpen)}
+                  >
+                    <MoreVertical size={16} />
+                  </button>
+                </div>
               )
-            ),
-            ACTION: (
-              <div className="table-actions booking-record-actions" onClick={e => e.stopPropagation()}>
-                <button
-                  type="button"
-                  className="booking-btn-view"
-                  onClick={() => handleView(r)}
-                  title="View Details"
-                >
-                  <Eye size={18} strokeWidth={2.5} />
-                  <span>View</span>
-                </button>
-                {(canManage || (r.invoiceId && Number(r.balanceAmount || 0) > 0)) && (
-                  <div className="booking-btn-icon-row">
-                    {r.invoiceId && Number(r.balanceAmount || 0) > 0 && (
-                      <button
-                        type="button"
-                        className="action-icon-btn btn-paid"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleMarkAsPaid(r);
-                        }}
-                        title="Mark as Paid"
-                      >
-                        <CheckCircle />
-                      </button>
-                    )}
-                    {canManage && (
-                      <>
-                        <button
-                          type="button"
-                          className="action-icon-btn btn-print"
-                          onClick={(e) => { e.stopPropagation(); handlePrint(r.rawData); }}
-                          title="Print Bill"
-                        >
-                          <Printer />
-                        </button>
-                        <button
-                          type="button"
-                          className="action-icon-btn btn-details"
-                          onClick={(e) => { e.stopPropagation(); handlePrintQuote(r.rawData); }}
-                          title="Print Copy"
-                        >
-                          <FileText />
-                        </button>
-                        <button
-                          type="button"
-                          className="action-icon-btn btn-edit"
-                          onClick={(e) => { e.stopPropagation(); handleEdit(r); }}
-                          title="Edit"
-                        >
-                          <Edit />
-                        </button>
-                        {(r.status !== 'Draft' && r.status !== 'Cancelled') && (
-                          <button
-                            type="button"
-                            className="action-icon-btn btn-return"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const rec = r.rawData || r;
-                              setReturnRecord(rec);
-                              setReturnModalOpen(true);
-                            }}
-                            title="Mark Returned"
-                          >
-                            <Package size={16} />
-                          </button>
-                        )}
-                        <button type="button" className="action-icon-btn btn-bell" onClick={(e) => handleNotify(e, r)} title="SMS">
-                          <Bell />
-                        </button>
-                        <button type="button" className="action-icon-btn btn-msg" onClick={(e) => handleWhatsApp(e, r)} title="WhatsApp">
-                          <MessageCircle />
-                        </button>
-                        <button type="button" className="action-icon-btn btn-delete" onClick={(e) => { e.stopPropagation(); handleDelete(r._id); }} title="Delete">
-                          <Trash2 />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
-            )
-          };
-        })}
+            };
+          })}
           loading={loading}
-          
         />
+        {!loading && (
+          <div className="bk-table-footer">
+            Showing {filteredRecords.length} of {bookings.length} {bookings.length === 1 ? 'booking' : 'bookings'}
+          </div>
+        )}
       </div>
+
+      {openMenu && openMenu.record && (
+        <div
+          className="bk-action-menu"
+          style={{ top: `${openMenu.top}px`, right: `${openMenu.right}px` }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {canManage && openMenu.record.status !== 'Draft' && openMenu.record.status !== 'Cancelled' && (
+            <button
+              type="button"
+              className="bk-menu-item"
+              onClick={() => {
+                const rec = openMenu.record.rawData || openMenu.record;
+                setOpenMenu(null);
+                setReturnRecord(rec);
+                setReturnModalOpen(true);
+              }}
+            >
+              <Package size={15} />
+              <span>Mark as returned</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="bk-menu-item"
+            onClick={() => {
+              const rec = openMenu.record.rawData || openMenu.record;
+              setOpenMenu(null);
+              handlePrintQuote(rec);
+            }}
+          >
+            <FileText size={15} />
+            <span>View invoice</span>
+          </button>
+          <button
+            type="button"
+            className="bk-menu-item"
+            onClick={(e) => {
+              const rec = openMenu.record;
+              setOpenMenu(null);
+              handleNotify(e, rec);
+            }}
+          >
+            <Bell size={15} />
+            <span>Send payment reminder</span>
+          </button>
+          <button
+            type="button"
+            className="bk-menu-item"
+            onClick={(e) => {
+              const rec = openMenu.record;
+              setOpenMenu(null);
+              handleWhatsApp(e, rec);
+            }}
+          >
+            <MessageCircle size={15} />
+            <span>Message on WhatsApp</span>
+          </button>
+          {canManage && (
+            <>
+              <div className="bk-menu-divider" />
+              <button
+                type="button"
+                className="bk-menu-item is-danger"
+                onClick={() => {
+                  const id = openMenu.record._id;
+                  setOpenMenu(null);
+                  handleDelete(id);
+                }}
+              >
+                <Trash2 size={15} />
+                <span>Delete booking</span>
+              </button>
+            </>
+          )}
+        </div>
+      )}
 
       <Modal isOpen={viewModalOpen} onClose={() => setViewModalOpen(false)} title="Booking Details" wide>
         <RecordDetails data={selectedRecord} type="booking" />

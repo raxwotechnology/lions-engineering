@@ -1,4 +1,5 @@
 import React, { useRef } from 'react';
+import { formatDateDMY } from '../utils/dateFormat';
 import './DataTable.css';
 
 const UPPER_TOKENS = new Set(['LKR', 'ID', 'NIC', 'INV#', 'BILL#', 'QUOTE#', 'QUOTATION#', 'INVOICE#', 'QTY', 'KM', 'SMS', 'PDF']);
@@ -207,12 +208,7 @@ const DataTable = ({ columns, data, emptyMessage, loading, onRowClick, stickyHea
                       }
                       
                       if (typeof rawDate === 'string' && rawDate.match(/^\d{4}-\d{2}-\d{2}T/)) {
-                        const d = new Date(rawDate);
-                        if (!isNaN(d.getTime())) {
-                          value = d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-                        } else {
-                          value = rawDate;
-                        }
+                        value = formatDateDMY(rawDate, rawDate);
                       } else {
                         value = rawDate || '—';
                       }

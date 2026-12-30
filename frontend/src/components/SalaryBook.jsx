@@ -6,6 +6,7 @@ import { salaryAPI, toolAPI, employeeAPI, bookingAPI, attendanceAPI, advanceAPI 
 import { generateGenericReportPDF, generateEmployeeSalarySheetPDF } from '../utils/genericReportGenerator';
 import { Download, Search, RefreshCw, Calendar, Users, Wallet, TrendingUp, ShieldCheck, AlertCircle, PlusCircle, FileText, Trash2, Filter, X } from 'lucide-react';
 import { MONTHS, getYearOptions, toLocalYMD } from '../utils/periodFilter';
+import { formatDateDMY } from '../utils/dateFormat';
 import '../styles/forms.css';
 import '../styles/books.css';
 import RecordDetails from './RecordDetails';
@@ -312,7 +313,7 @@ const SalaryBook = () => {
   const handleExportPDF = () => {
     if (viewTab === 'advances') {
       const advRows = filteredAdvances.map((a) => ({
-        DATE: new Date(a.date).toLocaleDateString(),
+        DATE: formatDateDMY(a.date),
         EMPLOYEE: a.employee || '—',
         AMOUNT: `LKR ${(Number(a.amount) || 0).toLocaleString()}`,
         REMARKS: a.remarks || '—'
@@ -520,7 +521,7 @@ const SalaryBook = () => {
           columns={['DATE', 'EMPLOYEE', 'AMOUNT', 'REMARKS', 'ACTION']}
           data={filteredAdvances.map(a => ({
             ...a,
-            DATE: new Date(a.date).toLocaleDateString(),
+            DATE: formatDateDMY(a.date),
             EMPLOYEE: <strong style={{ color: 'var(--text-main)' }}>{a.employee}</strong>,
             AMOUNT: <strong style={{ color: 'var(--danger)' }}>LKR {(a.amount || 0).toLocaleString()}</strong>,
             REMARKS: a.remarks || '—',

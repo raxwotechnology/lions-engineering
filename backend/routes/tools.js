@@ -6,8 +6,23 @@ const Accessory = require('../models/Accessory');
 const Expense = require('../models/Expense');
 const { authMiddleware, authorizeRoles } = require('../middleware/authMiddleware');
 
+async function peekNextToolNumber() {
+  const counter = await Counter.findOne({ id: 'toolNumber' }).lean();
+  let seq = (counter?.seq || 0) + 1;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const number = `TL-${String(seq).padStart(4, '0')}`;
+    const [toolExists, accExists] = await Promise.all([
+      Tool.findOne({ number }).select('_id').lean(),
+      Accessory.findOne({ number }).select('_id').lean()
+    ]);
+    if (!toolExists && !accExists) return number;
+    seq += 1;
+  }
+  throw new Error('Could not generate a unique tool ID. Please try again.');
+}
+
 async function generateToolNumber() {
-  for (let attempt = 0; attempt < 25; attempt++) {
+  for (let attempt = 0; attempt < 100; attempt++) {
     const counter = await Counter.findOneAndUpdate(
       { id: 'toolNumber' },
       { $inc: { seq: 1 } },
@@ -15,8 +30,8 @@ async function generateToolNumber() {
     );
     const number = `TL-${String(counter.seq).padStart(4, '0')}`;
     const [toolExists, accExists] = await Promise.all([
-      Tool.findOne({ number }),
-      Accessory.findOne({ number })
+      Tool.findOne({ number }).select('_id').lean(),
+      Accessory.findOne({ number }).select('_id').lean()
     ]);
     if (!toolExists && !accExists) return number;
   }
@@ -174,7 +189,7 @@ router.get('/', authMiddleware, async (req, res) => {
 // Next auto-generated tool ID (for create form)
 router.get('/next-id', authMiddleware, async (req, res) => {
   try {
-    const number = await generateToolNumber();
+    const number = await peekNextToolNumber();
     res.json({ number });
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -185,7 +200,10 @@ router.get('/next-id', authMiddleware, async (req, res) => {
 router.post('/', authMiddleware, async (req, res) => {
   try {
     const rawNumber = (req.body.number || '').trim();
-    const normNum = rawNumber ? rawNumber.toUpperCase() : await generateToolNumber();
+    if (!rawNumber) {
+      return res.status(400).json({ message: 'Tool ID / Serial is required.' });
+    }
+    const normNum = rawNumber.toUpperCase();
 
     const accExists = await Accessory.findOne({ number: normNum });
     if (accExists) {
@@ -209,9 +227,28 @@ router.post('/', authMiddleware, async (req, res) => {
 // Update tool
 router.put('/:id', authMiddleware, authorizeRoles('Admin', 'Manager'), async (req, res) => {
   try {
+    const updatePayload = { ...req.body };
+    if (typeof updatePayload.number === 'string') {
+      const normNum = updatePayload.number.trim().toUpperCase();
+      if (!normNum) {
+        return res.status(400).json({ message: 'Tool ID cannot be empty.' });
+      }
+      const [accExists, toolExists] = await Promise.all([
+        Accessory.findOne({ number: normNum }).select('_id').lean(),
+        Tool.findOne({ number: normNum, _id: { $ne: req.params.id } }).select('_id').lean()
+      ]);
+      if (accExists) {
+        return res.status(400).json({ message: `ID "${normNum}" is already used by an Accessory. Tool and Accessory IDs must be unique across both collections.` });
+      }
+      if (toolExists) {
+        return res.status(400).json({ message: `Tool ID "${normNum}" already exists. Please use a unique ID.` });
+      }
+      updatePayload.number = normNum;
+    }
+
     const updatedTool = await Tool.findByIdAndUpdate(
       req.params.id,
-      req.body,
+      updatePayload,
       { new: true }
     );
     res.json(updatedTool);

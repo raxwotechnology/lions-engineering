@@ -1,8 +1,7 @@
 import React from 'react';
 import { ShieldCheck, Users, HardHat, ChevronRight, Wrench } from 'lucide-react';
+import logoUrl from '../logo.png';
 import './RoleSelection.css';
-
-const TOOL_BRAND_IMAGE = 'https://images.unsplash.com/photo-1581094794329-c8112a89af12?q=80&w=800&auto=format&fit=crop';
 
 const RoleSelection = ({ onRoleSelect, appSettings }) => {
   const roles = [
@@ -39,7 +38,11 @@ const RoleSelection = ({ onRoleSelect, appSettings }) => {
       <div className="gateway-content">
         <div className="gateway-header">
           <div className="gateway-tool-brand" aria-hidden="true">
-            <img src={TOOL_BRAND_IMAGE} alt="" className="gateway-tool-photo" />
+            <img
+              src={appSettings?.logo || appSettings?.companyLogo || logoUrl}
+              alt={appSettings?.companyName || 'Company Logo'}
+              className="gateway-tool-photo"
+            />
             <div className="gateway-tool-icon"><Wrench size={32} /></div>
           </div>
           <h1>{appSettings?.companyName || 'Lion Tools'} <span>Tool Rentals</span></h1>

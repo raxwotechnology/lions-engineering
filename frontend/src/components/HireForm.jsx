@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { toolAPI, clientAPI, employeeAPI, hireAPI, accountAPI, accessoryAPI } from '../services/api';
 import { Calendar, Package, MapPin, Hash, Info, User, Phone, Wallet, ShieldCheck, RefreshCw, TrendingUp, Plus, Trash2, FileText, PlusCircle } from 'lucide-react';
 import Autocomplete from './Autocomplete';
+import DateInputDMY from './DateInputDMY';
 import '../styles/books.css';
 import '../styles/forms.css';
 
@@ -305,7 +306,7 @@ const HireForm = ({ onSubmit, onCancel, initialData }) => {
           <div className="form-grid-3">
             <div className="form-group">
               <label>Rental Date *</label>
-              <input type="date" name="date" value={commonData.date} onChange={handleCommonChange} required />
+              <DateInputDMY name="date" value={commonData.date} onChange={handleCommonChange} required />
             </div>
             <div className="form-group">
               <label>Customer NIC</label>

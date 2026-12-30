@@ -1,10 +1,13 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Download, TrendingUp, TrendingDown, Wallet, FileText, RefreshCw, Package, Calendar, Filter, Coins, ArrowUpRight, ArrowDownRight } from 'lucide-react';
+import { Download, Eye, TrendingUp, TrendingDown, Wallet, FileText, RefreshCw, Package, Calendar, Filter, Coins, ArrowUpRight, ArrowDownRight } from 'lucide-react';
 import api, { hireAPI, bookingAPI, salaryAPI, paymentAPI, extraIncomeAPI, expenseAPI, toolAPI } from '../services/api';
 import { generateGenericReportPDF } from '../utils/genericReportGenerator';
+import Modal from './Modal';
 import logoUrl from '../logo.png';
 import '../styles/report.css';
 import { toast } from '../utils/feedback';
+import { formatDateDMY, formatDateTimeDMY } from '../utils/dateFormat';
+import DateInputDMY from './DateInputDMY';
 
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -58,6 +61,7 @@ const FinancialReport = ({ appSettings }) => {
   const [selectedYear, setSelectedYear] = useState(String(currentYear));
   const [selectedDate, setSelectedDate] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [viewingCategory, setViewingCategory] = useState(null);
   const reportRef = useRef(null);
 
   useEffect(() => {
@@ -276,7 +280,7 @@ const FinancialReport = ({ appSettings }) => {
   }, [data, selectedMonth, selectedYear, selectedDate]);
 
   const formattedSelectedDate = selectedDate
-    ? new Date(`${selectedDate}T00:00:00`).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
+    ? formatDateDMY(selectedDate, '')
     : '';
 
   const periodLabel = selectedDate
@@ -347,14 +351,14 @@ const FinancialReport = ({ appSettings }) => {
     }
   };
 
-  const handleDownloadCategoryPDF = (category) => {
+  const buildCategoryReportData = (category) => {
     const fmtAmt = (val) => Number(val || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
     if (category === 'rental') {
       const cols = ['DATE', 'INV / REF#', 'CUSTOMER', 'TOOLS / ITEMS', 'STATUS', 'AMOUNT (LKR)'];
-      const rows = [
+      const dataRows = [
         ...stats.fBookings.map((b) => ({
-          DATE: toLocalYMD(b.date || b.createdAt || b.pickupDate) || '—',
+          DATE: formatDateDMY(b.date || b.createdAt || b.pickupDate),
           'INV / REF#': b.invoiceNo || b.bookingId || '—',
           CUSTOMER: b.clientName || '—',
           'TOOLS / ITEMS': formatBookingItemsLabel(b),
@@ -362,7 +366,7 @@ const FinancialReport = ({ appSettings }) => {
           'AMOUNT (LKR)': fmtAmt(b.totalAmount || b.amount)
         })),
         ...stats.fHires.map((h) => ({
-          DATE: toLocalYMD(h.date || h.createdAt) || '—',
+          DATE: formatDateDMY(h.date || h.createdAt),
           'INV / REF#': h.billNumber || '—',
           CUSTOMER: h.client || '—',
           'TOOLS / ITEMS': h.tool || h.vehicle || 'Hire',
@@ -370,78 +374,96 @@ const FinancialReport = ({ appSettings }) => {
           'AMOUNT (LKR)': fmtAmt(h.totalAmount || h.billAmount)
         }))
       ];
-      if (rows.length === 0) {
-        rows.push({ DATE: '—', 'INV / REF#': '—', CUSTOMER: 'No rental revenue records for this period', 'TOOLS / ITEMS': '—', STATUS: '—', 'AMOUNT (LKR)': '0.00' });
-      }
-      rows.push({
-        DATE: 'TOTAL',
-        'INV / REF#': `${stats.fHires.length + stats.fBookings.length} Entries`,
-        CUSTOMER: '',
-        'TOOLS / ITEMS': '',
-        STATUS: 'TOTAL REVENUE',
-        'AMOUNT (LKR)': `LKR ${fmtAmt(stats.totalRentalRevenue)}`
-      });
-      generateGenericReportPDF(`Rental Revenue Report — ${periodLabel}`, cols, rows);
-      return;
+      return {
+        title: `Rental Revenue Report — ${periodLabel}`,
+        cols,
+        dataRows,
+        emptyText: 'No rental revenue records for this period',
+        count: stats.fHires.length + stats.fBookings.length,
+        countLabel: `${stats.fHires.length + stats.fBookings.length} Entries`,
+        totalLabel: 'TOTAL REVENUE',
+        totalAmountText: `LKR ${fmtAmt(stats.totalRentalRevenue)}`,
+        isExpense: false,
+        buildPdfTotalRow: () => ({
+          DATE: 'TOTAL',
+          'INV / REF#': `${stats.fHires.length + stats.fBookings.length} Entries`,
+          CUSTOMER: '',
+          'TOOLS / ITEMS': '',
+          STATUS: 'TOTAL REVENUE',
+          'AMOUNT (LKR)': `LKR ${fmtAmt(stats.totalRentalRevenue)}`
+        })
+      };
     }
 
     if (category === 'extraIncome') {
       const cols = ['DATE', 'CATEGORY', 'DESCRIPTION', 'CLIENT', 'METHOD', 'AMOUNT (LKR)'];
-      const rows = stats.fExtraIncome.map((r) => ({
-        DATE: toLocalYMD(r.date || r.createdAt) || '—',
+      const dataRows = stats.fExtraIncome.map((r) => ({
+        DATE: formatDateDMY(r.date || r.createdAt),
         CATEGORY: r.category || 'Extra Income',
         DESCRIPTION: r.description || r.note || '—',
         CLIENT: r.client || '—',
         METHOD: r.paymentMethod || 'Cash',
         'AMOUNT (LKR)': fmtAmt(r.amount)
       }));
-      if (rows.length === 0) {
-        rows.push({ DATE: '—', CATEGORY: '—', DESCRIPTION: 'No extra income records for this period', CLIENT: '—', METHOD: '—', 'AMOUNT (LKR)': '0.00' });
-      }
-      rows.push({
-        DATE: 'TOTAL',
-        CATEGORY: `${stats.fExtraIncome.length} Entries`,
-        DESCRIPTION: '',
-        CLIENT: '',
-        METHOD: 'TOTAL EXTRA INCOME',
-        'AMOUNT (LKR)': `LKR ${fmtAmt(stats.totalExtraIncome)}`
-      });
-      generateGenericReportPDF(`Extra Income Report — ${periodLabel}`, cols, rows);
-      return;
+      return {
+        title: `Extra Income Report — ${periodLabel}`,
+        cols,
+        dataRows,
+        emptyText: 'No extra income records for this period',
+        count: stats.fExtraIncome.length,
+        countLabel: `${stats.fExtraIncome.length} Entries`,
+        totalLabel: 'TOTAL EXTRA INCOME',
+        totalAmountText: `LKR ${fmtAmt(stats.totalExtraIncome)}`,
+        isExpense: false,
+        buildPdfTotalRow: () => ({
+          DATE: 'TOTAL',
+          CATEGORY: `${stats.fExtraIncome.length} Entries`,
+          DESCRIPTION: '',
+          CLIENT: '',
+          METHOD: 'TOTAL EXTRA INCOME',
+          'AMOUNT (LKR)': `LKR ${fmtAmt(stats.totalExtraIncome)}`
+        })
+      };
     }
 
     if (category === 'payments') {
       const cols = ['DATE', 'INV / REF#', 'CUSTOMER', 'TOOL / ITEM', 'METHOD', 'AMOUNT (LKR)'];
-      const rows = stats.fPayments.map((p) => ({
-        DATE: toLocalYMD(p.date || p.createdAt) || '—',
+      const dataRows = stats.fPayments.map((p) => ({
+        DATE: formatDateDMY(p.date || p.createdAt),
         'INV / REF#': p.invoiceNo || '—',
         CUSTOMER: p.client || '—',
         'TOOL / ITEM': p.tool || '—',
         METHOD: p.paymentMethod || 'Cash',
         'AMOUNT (LKR)': fmtAmt(p.takenAmount || p.paidAmount)
       }));
-      if (rows.length === 0) {
-        rows.push({ DATE: '—', 'INV / REF#': '—', CUSTOMER: 'No payments received for this period', 'TOOL / ITEM': '—', METHOD: '—', 'AMOUNT (LKR)': '0.00' });
-      }
-      rows.push({
-        DATE: 'TOTAL',
-        'INV / REF#': `${stats.fPayments.length} Entries`,
-        CUSTOMER: '',
-        'TOOL / ITEM': '',
-        METHOD: 'TOTAL RECEIVED',
-        'AMOUNT (LKR)': `LKR ${fmtAmt(stats.totalPayments)}`
-      });
-      generateGenericReportPDF(`Payments Received Report — ${periodLabel}`, cols, rows);
-      return;
+      return {
+        title: `Payments Received Report — ${periodLabel}`,
+        cols,
+        dataRows,
+        emptyText: 'No payments received for this period',
+        count: stats.fPayments.length,
+        countLabel: `${stats.fPayments.length} Entries`,
+        totalLabel: 'TOTAL RECEIVED',
+        totalAmountText: `LKR ${fmtAmt(stats.totalPayments)}`,
+        isExpense: false,
+        buildPdfTotalRow: () => ({
+          DATE: 'TOTAL',
+          'INV / REF#': `${stats.fPayments.length} Entries`,
+          CUSTOMER: '',
+          'TOOL / ITEM': '',
+          METHOD: 'TOTAL RECEIVED',
+          'AMOUNT (LKR)': `LKR ${fmtAmt(stats.totalPayments)}`
+        })
+      };
     }
 
     if (category === 'salaries') {
       const cols = ['PERIOD / DATE', 'EMPLOYEE', 'BASIC (LKR)', 'ALLOWANCES / OT', 'DEDUCTIONS', 'NET PAY (LKR)'];
-      const rows = stats.fSalaries.map((s) => {
+      const dataRows = stats.fSalaries.map((s) => {
         const extras = (Number(s.dailyAllowance) || 0) + (Number(s.hourlyEarnings) || 0) + (Number(s.incentive) || 0) + (Number(s.attendanceBonus) || 0);
         const deductions = (Number(s.advance) || 0) + (Number(s.attendancePenalty) || 0);
         return {
-          'PERIOD / DATE': s.paymentDate ? `${s.month || ''} (${toLocalYMD(s.paymentDate)})`.trim() : (s.month || '—'),
+          'PERIOD / DATE': s.paymentDate ? `${s.month || ''} (${formatDateDMY(s.paymentDate)})`.trim() : (s.month || '—'),
           EMPLOYEE: s.employee || '—',
           'BASIC (LKR)': fmtAmt(s.basic),
           'ALLOWANCES / OT': fmtAmt(extras),
@@ -449,66 +471,120 @@ const FinancialReport = ({ appSettings }) => {
           'NET PAY (LKR)': fmtAmt(s.netPay)
         };
       });
-      if (rows.length === 0) {
-        rows.push({ 'PERIOD / DATE': '—', EMPLOYEE: 'No staff wage records for this period', 'BASIC (LKR)': '0.00', 'ALLOWANCES / OT': '0.00', DEDUCTIONS: '0.00', 'NET PAY (LKR)': '0.00' });
-      }
-      rows.push({
-        'PERIOD / DATE': 'TOTAL',
-        EMPLOYEE: `${stats.fSalaries.length} Payments`,
-        'BASIC (LKR)': '',
-        'ALLOWANCES / OT': '',
-        DEDUCTIONS: 'TOTAL WAGES',
-        'NET PAY (LKR)': `LKR ${fmtAmt(stats.totalSalary)}`
-      });
-      generateGenericReportPDF(`Staff Wages Report — ${periodLabel}`, cols, rows);
-      return;
+      return {
+        title: `Staff Wages Report — ${periodLabel}`,
+        cols,
+        dataRows,
+        emptyText: 'No staff wage records for this period',
+        count: stats.fSalaries.length,
+        countLabel: `${stats.fSalaries.length} Payments`,
+        totalLabel: 'TOTAL WAGES',
+        totalAmountText: `LKR ${fmtAmt(stats.totalSalary)}`,
+        isExpense: true,
+        buildPdfTotalRow: () => ({
+          'PERIOD / DATE': 'TOTAL',
+          EMPLOYEE: `${stats.fSalaries.length} Payments`,
+          'BASIC (LKR)': '',
+          'ALLOWANCES / OT': '',
+          DEDUCTIONS: 'TOTAL WAGES',
+          'NET PAY (LKR)': `LKR ${fmtAmt(stats.totalSalary)}`
+        })
+      };
     }
 
     if (category === 'leasing') {
       const cols = ['TOOL#', 'MODEL', 'FINANCE COMPANY', 'PAID PERIOD / DATE', 'AMOUNT (LKR)'];
-      const rows = stats.leaseEntries.map((l) => ({
+      const dataRows = stats.leaseEntries.map((l) => ({
         'TOOL#': l.toolNumber,
         MODEL: l.model,
         'FINANCE COMPANY': l.company,
         'PAID PERIOD / DATE': l.period,
         'AMOUNT (LKR)': fmtAmt(l.amount)
       }));
-      if (rows.length === 0) {
-        rows.push({ 'TOOL#': '—', MODEL: '—', 'FINANCE COMPANY': 'No leasing payments recorded for this period', 'PAID PERIOD / DATE': '—', 'AMOUNT (LKR)': '0.00' });
-      }
-      rows.push({
-        'TOOL#': 'TOTAL',
-        MODEL: `${stats.leaseEntries.length} Installments`,
-        'FINANCE COMPANY': '',
-        'PAID PERIOD / DATE': 'TOTAL LEASING',
-        'AMOUNT (LKR)': `LKR ${fmtAmt(stats.totalLeasing)}`
-      });
-      generateGenericReportPDF(`Leasing Payments Report — ${periodLabel}`, cols, rows);
-      return;
+      return {
+        title: `Leasing Payments Report — ${periodLabel}`,
+        cols,
+        dataRows,
+        emptyText: 'No leasing payments recorded for this period',
+        count: stats.leaseEntries.length,
+        countLabel: `${stats.leaseEntries.length} Installments`,
+        totalLabel: 'TOTAL LEASING',
+        totalAmountText: `LKR ${fmtAmt(stats.totalLeasing)}`,
+        isExpense: true,
+        buildPdfTotalRow: () => ({
+          'TOOL#': 'TOTAL',
+          MODEL: `${stats.leaseEntries.length} Installments`,
+          'FINANCE COMPANY': '',
+          'PAID PERIOD / DATE': 'TOTAL LEASING',
+          'AMOUNT (LKR)': `LKR ${fmtAmt(stats.totalLeasing)}`
+        })
+      };
     }
 
     if (category === 'expenses') {
       const cols = ['DATE', 'CATEGORY', 'DESCRIPTION', 'METHOD', 'AMOUNT (LKR)'];
-      const rows = stats.fExpenses.map((e) => ({
-        DATE: toLocalYMD(e.date || e.createdAt) || '—',
+      const dataRows = stats.fExpenses.map((e) => ({
+        DATE: formatDateDMY(e.date || e.createdAt),
         CATEGORY: e.category || 'Expense',
         DESCRIPTION: e.description || e.note || '—',
         METHOD: e.paymentMethod || 'Cash',
         'AMOUNT (LKR)': fmtAmt(e.amount)
       }));
-      if (rows.length === 0) {
-        rows.push({ DATE: '—', CATEGORY: '—', DESCRIPTION: 'No expense records for this period', METHOD: '—', 'AMOUNT (LKR)': '0.00' });
-      }
-      rows.push({
-        DATE: 'TOTAL',
-        CATEGORY: `${stats.fExpenses.length} Entries`,
-        DESCRIPTION: '',
-        METHOD: 'TOTAL EXPENSES',
-        'AMOUNT (LKR)': `LKR ${fmtAmt(stats.totalOtherExp)}`
-      });
-      generateGenericReportPDF(`Other Expenses Report — ${periodLabel}`, cols, rows);
+      return {
+        title: `Other Expenses Report — ${periodLabel}`,
+        cols,
+        dataRows,
+        emptyText: 'No expense records for this period',
+        count: stats.fExpenses.length,
+        countLabel: `${stats.fExpenses.length} Entries`,
+        totalLabel: 'TOTAL EXPENSES',
+        totalAmountText: `LKR ${fmtAmt(stats.totalOtherExp)}`,
+        isExpense: true,
+        buildPdfTotalRow: () => ({
+          DATE: 'TOTAL',
+          CATEGORY: `${stats.fExpenses.length} Entries`,
+          DESCRIPTION: '',
+          METHOD: 'TOTAL EXPENSES',
+          'AMOUNT (LKR)': `LKR ${fmtAmt(stats.totalOtherExp)}`
+        })
+      };
     }
+
+    return null;
   };
+
+  const handleDownloadCategoryPDF = (category) => {
+    const report = buildCategoryReportData(category);
+    if (!report) return;
+    const rows = [...report.dataRows];
+    if (rows.length === 0) {
+      const emptyRow = Object.fromEntries(report.cols.map((col, idx) => [col, idx === 2 ? report.emptyText : col.includes('LKR') ? '0.00' : '—']));
+      rows.push(emptyRow);
+    }
+    rows.push(report.buildPdfTotalRow());
+    generateGenericReportPDF(report.title, report.cols, rows);
+  };
+
+  const renderCategoryActions = (categoryKey) => (
+    <div className="bd-report-actions">
+      <button
+        type="button"
+        className="category-view-btn"
+        onClick={() => setViewingCategory(categoryKey)}
+        title="View Details"
+      >
+        <Eye size={13} /> <span>View</span>
+      </button>
+      <button
+        type="button"
+        className="category-pdf-btn"
+        onClick={() => handleDownloadCategoryPDF(categoryKey)}
+        title="Download PDF"
+      >
+        <Download size={13} /> <span>PDF</span>
+      </button>
+    </div>
+  );
 
   const handleExportExcel = () => {
     const rows = [
@@ -593,16 +669,13 @@ const FinancialReport = ({ appSettings }) => {
           </div>
 
           <div className="date-filter-group">
-            <div className="select-wrapper date-input-wrapper">
-              <Calendar size={18} />
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={e => setSelectedDate(e.target.value)}
-                title="Filter by specific day"
-                aria-label="Daily filter"
-              />
-            </div>
+            <DateInputDMY
+              value={selectedDate}
+              onChange={e => setSelectedDate(e.target.value)}
+              style={{ width: '150px' }}
+              title="Filter by specific day"
+              aria-label="Daily filter"
+            />
             <button
               type="button"
               className={`daily-quick-btn ${selectedDate === toLocalYMD(new Date()) ? 'active' : ''}`}
@@ -671,177 +744,318 @@ const FinancialReport = ({ appSettings }) => {
           <h3 className="report-doc-title">Statement of Accounts</h3>
           <div className="report-meta-details">
             <div>Reporting Period: <strong>{periodLabel}</strong></div>
-            <div>Generated: <strong>{new Date().toLocaleDateString()} {new Date().toLocaleTimeString()}</strong></div>
+            <div>Generated: <strong>{formatDateTimeDMY(new Date())}</strong></div>
             <div>Currency: <strong>LKR</strong></div>
           </div>
         </div>
 
-        {/* Premium High-Fidelity KPI Cards */}
+        {/* Compact Executive KPI Cards */}
         <div className="report-kpi-grid">
           <div className="kpi-card income" style={{ '--kpi-color': '#10B981' }}>
-            <div className="kpi-icon-wrapper">
-              <TrendingUp size={20} />
+            <div className="kpi-card-top">
+              <div className="kpi-label">Total Revenue</div>
+              <div className="kpi-icon-wrapper">
+                <TrendingUp size={17} />
+              </div>
             </div>
-            <div className="kpi-label">Total Revenue</div>
             <div className="kpi-value">LKR {stats.totalIncome.toLocaleString()}</div>
             <div className="kpi-sub">Rentals + Extra Income</div>
           </div>
 
           <div className="kpi-card expense" style={{ '--kpi-color': '#EF4444' }}>
-            <div className="kpi-icon-wrapper">
-              <TrendingDown size={20} />
+            <div className="kpi-card-top">
+              <div className="kpi-label">Total Outgoings</div>
+              <div className="kpi-icon-wrapper">
+                <TrendingDown size={17} />
+              </div>
             </div>
-            <div className="kpi-label">Total Outgoings</div>
             <div className="kpi-value">LKR {stats.totalExpense.toLocaleString()}</div>
             <div className="kpi-sub">Wages, Leases &amp; Expenses</div>
           </div>
 
-          <div className={`kpi-card profit ${stats.netProfit >= 0 ? '' : 'loss'}`} 
-               style={{ '--kpi-color': stats.netProfit >= 0 ? '#10B981' : '#EF4444' }}>
-            <div className="kpi-icon-wrapper">
-              {stats.netProfit >= 0 ? <ArrowUpRight size={20} /> : <ArrowDownRight size={20} />}
+          <div
+            className={`kpi-card profit ${stats.netProfit >= 0 ? '' : 'loss'}`}
+            style={{ '--kpi-color': stats.netProfit >= 0 ? '#10B981' : '#EF4444' }}
+          >
+            <div className="kpi-card-top">
+              <div className="kpi-label">Net Profit / Loss</div>
+              <div className="kpi-icon-wrapper">
+                {stats.netProfit >= 0 ? <ArrowUpRight size={17} /> : <ArrowDownRight size={17} />}
+              </div>
             </div>
-            <div className="kpi-label">Net Profit / Loss</div>
             <div className="kpi-value">LKR {stats.netProfit.toLocaleString()}</div>
             <div className="kpi-sub">Accrued Profit Margin</div>
           </div>
 
           <div className="kpi-card cash" style={{ '--kpi-color': '#2563EB' }}>
-            <div className="kpi-icon-wrapper">
-              <Package size={20} />
+            <div className="kpi-card-top">
+              <div className="kpi-label">Rental Revenue</div>
+              <div className="kpi-icon-wrapper">
+                <Package size={17} />
+              </div>
             </div>
-            <div className="kpi-label">Rental Revenue</div>
             <div className="kpi-value">LKR {stats.totalRentalRevenue.toLocaleString()}</div>
             <div className="kpi-sub">{stats.fHires.length + stats.fBookings.length} Active Work Entries</div>
           </div>
 
           <div className="kpi-card cash" style={{ '--kpi-color': '#8B5CF6' }}>
-            <div className="kpi-icon-wrapper">
-              <Coins size={20} />
+            <div className="kpi-card-top">
+              <div className="kpi-label">Payments Received</div>
+              <div className="kpi-icon-wrapper">
+                <Coins size={17} />
+              </div>
             </div>
-            <div className="kpi-label">Payments Received</div>
             <div className="kpi-value">LKR {stats.totalPayments.toLocaleString()}</div>
             <div className="kpi-sub">Total cash/cheque collected</div>
           </div>
 
           <div className="kpi-card cash" style={{ '--kpi-color': '#F59E0B' }}>
-            <div className="kpi-icon-wrapper">
-              <Wallet size={20} />
+            <div className="kpi-card-top">
+              <div className="kpi-label">Cash Balance</div>
+              <div className="kpi-icon-wrapper">
+                <Wallet size={17} />
+              </div>
             </div>
-            <div className="kpi-label">Cash Balance</div>
             <div className="kpi-value">LKR {stats.cashBalance.toLocaleString()}</div>
             <div className="kpi-sub">Actual Liquid Cash on Hand</div>
           </div>
         </div>
 
-        {/* Detailed Financial Breakdown Table */}
+        {/* Detailed Financial Breakdown Chart & Table */}
         <div className="report-section">
           <div className="report-section-title">Income &amp; Expense Breakdown</div>
+
+          {(() => {
+            const totalIn = Math.max(0, stats.totalIncome || 0);
+            const totalOut = Math.max(0, stats.totalExpense || 0);
+            const maxScale = Math.max(totalIn, totalOut, 1);
+            const rentalPctOfMax = (Math.max(0, stats.totalRentalRevenue || 0) / maxScale) * 100;
+            const extraPctOfMax = (Math.max(0, stats.totalExtraIncome || 0) / maxScale) * 100;
+            const salaryPctOfMax = (Math.max(0, stats.totalSalary || 0) / maxScale) * 100;
+            const leasingPctOfMax = (Math.max(0, stats.totalLeasing || 0) / maxScale) * 100;
+            const otherExpPctOfMax = (Math.max(0, stats.totalOtherExp || 0) / maxScale) * 100;
+            const marginPct = totalIn > 0 ? (stats.netProfit / totalIn) * 100 : 0;
+
+            return (
+              <div className="pl-chart-card">
+                <div className="pl-chart-header">
+                  <div>
+                    <h4 className="pl-chart-title">Revenue vs Outgoings Overview</h4>
+                    <p className="pl-chart-sub">Proportional income, expense &amp; margin performance</p>
+                  </div>
+                  <span className={`pl-margin-pill ${stats.netProfit >= 0 ? 'is-pos' : 'is-neg'}`}>
+                    {stats.netProfit >= 0 ? '+' : ''}{marginPct.toFixed(1)}% Net Margin
+                  </span>
+                </div>
+
+                <div className="pl-bars-stack">
+                  <div className="pl-bar-row">
+                    <div className="pl-bar-meta">
+                      <span className="pl-bar-label">Total Revenue</span>
+                      <strong className="pl-bar-amount is-pos">LKR {totalIn.toLocaleString()}</strong>
+                    </div>
+                    <div className="pl-bar-track">
+                      {rentalPctOfMax > 0 && (
+                        <div className="pl-bar-seg is-rental" style={{ width: `${Math.min(100, rentalPctOfMax)}%` }} title={`Rental Revenue: LKR ${stats.totalRentalRevenue.toLocaleString()}`} />
+                      )}
+                      {extraPctOfMax > 0 && (
+                        <div className="pl-bar-seg is-extra" style={{ width: `${Math.min(100 - Math.min(100, rentalPctOfMax), extraPctOfMax)}%` }} title={`Extra Income: LKR ${stats.totalExtraIncome.toLocaleString()}`} />
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="pl-bar-row">
+                    <div className="pl-bar-meta">
+                      <span className="pl-bar-label">Total Outgoings</span>
+                      <strong className="pl-bar-amount is-neg">LKR {totalOut.toLocaleString()}</strong>
+                    </div>
+                    <div className="pl-bar-track">
+                      {salaryPctOfMax > 0 && (
+                        <div className="pl-bar-seg is-salary" style={{ width: `${Math.min(100, salaryPctOfMax)}%` }} title={`Staff Wages: LKR ${stats.totalSalary.toLocaleString()}`} />
+                      )}
+                      {leasingPctOfMax > 0 && (
+                        <div className="pl-bar-seg is-leasing" style={{ width: `${Math.min(100, leasingPctOfMax)}%` }} title={`Leasing: LKR ${stats.totalLeasing.toLocaleString()}`} />
+                      )}
+                      {otherExpPctOfMax > 0 && (
+                        <div className="pl-bar-seg is-other-exp" style={{ width: `${Math.min(100, otherExpPctOfMax)}%` }} title={`Other Expenses: LKR ${stats.totalOtherExp.toLocaleString()}`} />
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pl-chart-legend">
+                  <span className="pl-legend-item"><i className="pl-dot is-rental" /> Rental Revenue</span>
+                  <span className="pl-legend-item"><i className="pl-dot is-extra" /> Extra Income</span>
+                  <span className="pl-legend-item"><i className="pl-dot is-salary" /> Staff Wages</span>
+                  <span className="pl-legend-item"><i className="pl-dot is-leasing" /> Leasing</span>
+                  <span className="pl-legend-item"><i className="pl-dot is-other-exp" /> Other Expenses</span>
+                </div>
+              </div>
+            );
+          })()}
+
           <div className="report-section-table-wrapper">
-            <table className="breakdown-table">
+            <table className="breakdown-table is-pro">
               <thead>
                 <tr>
                   <th>Category</th>
                   <th>Type</th>
-                  <th>Count</th>
-                  <th>Amount (LKR)</th>
-                  <th>% of Revenue</th>
+                  <th style={{ textAlign: 'center' }}>Count</th>
+                  <th style={{ textAlign: 'right' }}>Amount (LKR)</th>
+                  <th>Share of Revenue</th>
                   <th className="category-download-col" style={{ textAlign: 'right' }}>Report</th>
                 </tr>
               </thead>
               <tbody>
-                <tr>
-                  <td><span className="cat-badge cat-revenue">Rental Revenue</span></td>
-                  <td>Income</td>
-                  <td>{stats.fHires.length + stats.fBookings.length}</td>
-                  <td className="amount-cell amount-pos">+ {stats.totalRentalRevenue.toLocaleString()}</td>
-                  <td>{stats.totalIncome > 0 ? ((stats.totalRentalRevenue / stats.totalIncome) * 100).toFixed(1) + '%' : '—'}</td>
-                  <td className="category-download-col" style={{ textAlign: 'right' }}>
-                    <button type="button" className="category-pdf-btn" onClick={() => handleDownloadCategoryPDF('rental')}>
-                      <Download size={13} /> <span>PDF</span>
-                    </button>
-                  </td>
-                </tr>
-                <tr>
-                  <td><span className="cat-badge cat-revenue">Extra Income</span></td>
-                  <td>Income</td>
-                  <td>{stats.fExtraIncome.length}</td>
-                  <td className="amount-cell amount-pos">+ {stats.totalExtraIncome.toLocaleString()}</td>
-                  <td>{stats.totalIncome > 0 ? ((stats.totalExtraIncome / stats.totalIncome) * 100).toFixed(1) + '%' : '—'}</td>
-                  <td className="category-download-col" style={{ textAlign: 'right' }}>
-                    <button type="button" className="category-pdf-btn" onClick={() => handleDownloadCategoryPDF('extraIncome')}>
-                      <Download size={13} /> <span>PDF</span>
-                    </button>
-                  </td>
-                </tr>
-                <tr>
-                  <td><span className="cat-badge cat-info">Payments Received</span></td>
-                  <td>Info</td>
-                  <td>{stats.fPayments.length}</td>
-                  <td className="amount-cell amount-pos">+ {stats.totalPayments.toLocaleString()}</td>
-                  <td>—</td>
-                  <td className="category-download-col" style={{ textAlign: 'right' }}>
-                    <button type="button" className="category-pdf-btn" onClick={() => handleDownloadCategoryPDF('payments')}>
-                      <Download size={13} /> <span>PDF</span>
-                    </button>
-                  </td>
-                </tr>
-                {Object.entries(stats.paymentsByMethod).map(([method, amount], idx) => (
-                  amount > 0 ? (
-                    <tr key={`pm-${idx}`} style={{ backgroundColor: 'var(--bg-main)', fontSize: '0.85rem' }}>
-                      <td style={{ paddingLeft: '32px', color: 'var(--text-dim)' }}>↳ {method}</td>
-                      <td style={{ color: 'var(--text-dim)' }}>Info</td>
-                      <td style={{ color: 'var(--text-dim)' }}>—</td>
-                      <td className="amount-cell amount-pos" style={{ opacity: 0.95 }}>+ {amount.toLocaleString()}</td>
-                      <td style={{ color: 'var(--text-dim)' }}>{stats.totalPayments > 0 ? ((amount / stats.totalPayments) * 100).toFixed(1) + '%' : '—'}</td>
-                      <td className="category-download-col" />
-                    </tr>
-                  ) : null
-                ))}
-                <tr>
-                  <td><span className="cat-badge cat-expense">Staff Wages</span></td>
-                  <td>Expense</td>
-                  <td>{stats.fSalaries.length}</td>
-                  <td className="amount-cell amount-neg">− {stats.totalSalary.toLocaleString()}</td>
-                  <td>{stats.totalIncome > 0 ? ((stats.totalSalary / stats.totalIncome) * 100).toFixed(1) + '%' : '—'}</td>
-                  <td className="category-download-col" style={{ textAlign: 'right' }}>
-                    <button type="button" className="category-pdf-btn" onClick={() => handleDownloadCategoryPDF('salaries')}>
-                      <Download size={13} /> <span>PDF</span>
-                    </button>
-                  </td>
-                </tr>
-                <tr>
-                  <td><span className="cat-badge cat-expense">Leasing Payments</span></td>
-                  <td>Expense</td>
-                  <td>{data.tools.filter(t => t.hasLeasing).length} Units</td>
-                  <td className="amount-cell amount-neg">− {stats.totalLeasing.toLocaleString()}</td>
-                  <td>{stats.totalIncome > 0 ? ((stats.totalLeasing / stats.totalIncome) * 100).toFixed(1) + '%' : '—'}</td>
-                  <td className="category-download-col" style={{ textAlign: 'right' }}>
-                    <button type="button" className="category-pdf-btn" onClick={() => handleDownloadCategoryPDF('leasing')}>
-                      <Download size={13} /> <span>PDF</span>
-                    </button>
-                  </td>
-                </tr>
-                <tr>
-                  <td><span className="cat-badge cat-expense">Other Expenses</span></td>
-                  <td>Expense</td>
-                  <td>{stats.fExpenses.length}</td>
-                  <td className="amount-cell amount-neg">− {stats.totalOtherExp.toLocaleString()}</td>
-                  <td>{stats.totalIncome > 0 ? ((stats.totalOtherExp / stats.totalIncome) * 100).toFixed(1) + '%' : '—'}</td>
-                  <td className="category-download-col" style={{ textAlign: 'right' }}>
-                    <button type="button" className="category-pdf-btn" onClick={() => handleDownloadCategoryPDF('expenses')}>
-                      <Download size={13} /> <span>PDF</span>
-                    </button>
-                  </td>
-                </tr>
-                <tr className="total-row">
-                  <td colSpan={3}><strong>Net profit margin</strong></td>
-                  <td className={`amount-cell ${stats.netProfit >= 0 ? 'amount-pos' : 'amount-neg'}`}>
-                    <strong>LKR {stats.netProfit.toLocaleString()}</strong>
-                  </td>
-                  <td>{stats.totalIncome > 0 ? ((stats.netProfit / stats.totalIncome) * 100).toFixed(1) + '%' : '—'}</td>
-                  <td className="category-download-col" />
-                </tr>
+                {(() => {
+                  const pctBar = (value, total, tone) => {
+                    if (!total || total <= 0) {
+                      return (
+                        <div className="bd-share-wrap">
+                          <div className="bd-share-track"><div className="bd-share-fill" style={{ width: '0%' }} /></div>
+                          <span className="bd-share-pct">—</span>
+                        </div>
+                      );
+                    }
+                    const rawPct = (value / total) * 100;
+                    const clamped = Math.min(100, Math.max(0, rawPct));
+                    return (
+                      <div className="bd-share-wrap">
+                        <div className="bd-share-track">
+                          <div className={`bd-share-fill ${tone}`} style={{ width: `${clamped}%` }} />
+                        </div>
+                        <span className="bd-share-pct">{rawPct.toFixed(1)}%</span>
+                      </div>
+                    );
+                  };
+
+                  return (
+                    <>
+                      <tr>
+                        <td>
+                          <span className="bd-cat-cell">
+                            <span className="bd-cat-dot is-rental" />
+                            <span>Rental Revenue</span>
+                          </span>
+                        </td>
+                        <td><span className="bd-type-pill is-income">Income</span></td>
+                        <td className="bd-count-cell">{stats.fHires.length + stats.fBookings.length}</td>
+                        <td className="amount-cell amount-pos is-num">+ {stats.totalRentalRevenue.toLocaleString()}</td>
+                        <td>{pctBar(stats.totalRentalRevenue, stats.totalIncome, 'is-rental')}</td>
+                        <td className="category-download-col" style={{ textAlign: 'right' }}>
+                          {renderCategoryActions('rental')}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td>
+                          <span className="bd-cat-cell">
+                            <span className="bd-cat-dot is-extra" />
+                            <span>Extra Income</span>
+                          </span>
+                        </td>
+                        <td><span className="bd-type-pill is-income">Income</span></td>
+                        <td className="bd-count-cell">{stats.fExtraIncome.length}</td>
+                        <td className="amount-cell amount-pos is-num">+ {stats.totalExtraIncome.toLocaleString()}</td>
+                        <td>{pctBar(stats.totalExtraIncome, stats.totalIncome, 'is-extra')}</td>
+                        <td className="category-download-col" style={{ textAlign: 'right' }}>
+                          {renderCategoryActions('extraIncome')}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td>
+                          <span className="bd-cat-cell">
+                            <span className="bd-cat-dot is-info" />
+                            <span>Payments Received</span>
+                          </span>
+                        </td>
+                        <td><span className="bd-type-pill is-info">Cashflow</span></td>
+                        <td className="bd-count-cell">{stats.fPayments.length}</td>
+                        <td className="amount-cell amount-pos is-num">+ {stats.totalPayments.toLocaleString()}</td>
+                        <td><span className="bd-share-pct">—</span></td>
+                        <td className="category-download-col" style={{ textAlign: 'right' }}>
+                          {renderCategoryActions('payments')}
+                        </td>
+                      </tr>
+                      {Object.entries(stats.paymentsByMethod).map(([method, amount], idx) => (
+                        amount > 0 ? (
+                          <tr key={`pm-${idx}`} className="bd-sub-row">
+                            <td className="bd-sub-cat">
+                              <span className="bd-tree-line" />
+                              <span>{method}</span>
+                            </td>
+                            <td><span className="bd-type-pill is-subtle">Method</span></td>
+                            <td className="bd-count-cell" style={{ color: 'var(--text-dim)' }}>—</td>
+                            <td className="amount-cell amount-pos is-num" style={{ opacity: 0.9 }}>+ {amount.toLocaleString()}</td>
+                            <td>{pctBar(amount, stats.totalPayments, 'is-info')}</td>
+                            <td className="category-download-col" />
+                          </tr>
+                        ) : null
+                      ))}
+                      <tr>
+                        <td>
+                          <span className="bd-cat-cell">
+                            <span className="bd-cat-dot is-salary" />
+                            <span>Staff Wages</span>
+                          </span>
+                        </td>
+                        <td><span className="bd-type-pill is-expense">Expense</span></td>
+                        <td className="bd-count-cell">{stats.fSalaries.length}</td>
+                        <td className="amount-cell amount-neg is-num">− {stats.totalSalary.toLocaleString()}</td>
+                        <td>{pctBar(stats.totalSalary, stats.totalIncome, 'is-expense')}</td>
+                        <td className="category-download-col" style={{ textAlign: 'right' }}>
+                          {renderCategoryActions('salaries')}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td>
+                          <span className="bd-cat-cell">
+                            <span className="bd-cat-dot is-leasing" />
+                            <span>Leasing Payments</span>
+                          </span>
+                        </td>
+                        <td><span className="bd-type-pill is-expense">Expense</span></td>
+                        <td className="bd-count-cell">{data.tools.filter(t => t.hasLeasing).length} Units</td>
+                        <td className="amount-cell amount-neg is-num">− {stats.totalLeasing.toLocaleString()}</td>
+                        <td>{pctBar(stats.totalLeasing, stats.totalIncome, 'is-expense')}</td>
+                        <td className="category-download-col" style={{ textAlign: 'right' }}>
+                          {renderCategoryActions('leasing')}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td>
+                          <span className="bd-cat-cell">
+                            <span className="bd-cat-dot is-other-exp" />
+                            <span>Other Expenses</span>
+                          </span>
+                        </td>
+                        <td><span className="bd-type-pill is-expense">Expense</span></td>
+                        <td className="bd-count-cell">{stats.fExpenses.length}</td>
+                        <td className="amount-cell amount-neg is-num">− {stats.totalOtherExp.toLocaleString()}</td>
+                        <td>{pctBar(stats.totalOtherExp, stats.totalIncome, 'is-expense')}</td>
+                        <td className="category-download-col" style={{ textAlign: 'right' }}>
+                          {renderCategoryActions('expenses')}
+                        </td>
+                      </tr>
+                      <tr className="total-row">
+                        <td colSpan={3}>
+                          <div className="bd-total-label">
+                            <strong>Net Profit Margin</strong>
+                            <span>Total Revenue minus Total Outgoings</span>
+                          </div>
+                        </td>
+                        <td className={`amount-cell is-num ${stats.netProfit >= 0 ? 'amount-pos' : 'amount-neg'}`}>
+                          <strong>LKR {stats.netProfit.toLocaleString()}</strong>
+                        </td>
+                        <td>
+                          <span className={`pl-margin-pill ${stats.netProfit >= 0 ? 'is-pos' : 'is-neg'}`}>
+                            {stats.totalIncome > 0 ? ((stats.netProfit / stats.totalIncome) * 100).toFixed(1) + '%' : '—'}
+                          </span>
+                        </td>
+                        <td className="category-download-col" />
+                      </tr>
+                    </>
+                  );
+                })()}
               </tbody>
             </table>
           </div>
@@ -860,7 +1074,7 @@ const FinancialReport = ({ appSettings }) => {
                     </div>
                     <div className="txn-info">
                       <p>{h.client || 'Customer'} — {h.tool || h.vehicle || 'Equipment'}</p>
-                      <span>{h.city || 'Colombo'} · {h.date ? new Date(h.date).toLocaleDateString() : '—'}</span>
+                      <span>{h.city || 'Colombo'} · {formatDateDMY(h.date)}</span>
                     </div>
                     <div className="txn-amount amount-pos">
                       LKR {parseFloat(h.amount || 0).toLocaleString()}
@@ -897,9 +1111,90 @@ const FinancialReport = ({ appSettings }) => {
         {/* Corporate Confidential Footer */}
         <div className="report-footer">
           <span>{appSettings?.companyName || 'LIONS ENGINEERING & TOOL CENTER'} Management System · CONFIDENTIAL</span>
-          <span>Generated: {new Date().toLocaleDateString()} {new Date().toLocaleTimeString()}</span>
+          <span>Generated: {formatDateTimeDMY(new Date())}</span>
         </div>
       </div>
+
+      {/* Category View Details Modal */}
+      {(() => {
+        const viewReport = viewingCategory ? buildCategoryReportData(viewingCategory) : null;
+        return (
+          <Modal
+            isOpen={Boolean(viewingCategory && viewReport)}
+            onClose={() => setViewingCategory(null)}
+            title={viewReport?.title || 'Report Details'}
+            wide
+          >
+            {viewReport && (
+              <div className="pl-view-modal">
+                <div className="pl-view-summary-bar">
+                  <div className="pl-view-summary-left">
+                    <span className="pl-view-pill">{viewReport.countLabel}</span>
+                    <span className={`pl-view-total ${viewReport.isExpense ? 'is-neg' : 'is-pos'}`}>
+                      {viewReport.totalLabel}: {viewReport.totalAmountText}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="category-pdf-btn"
+                    onClick={() => handleDownloadCategoryPDF(viewingCategory)}
+                  >
+                    <Download size={14} /> <span>Download PDF</span>
+                  </button>
+                </div>
+
+                <div className="pl-view-table-wrap">
+                  <table className="breakdown-table is-pro">
+                    <thead>
+                      <tr>
+                        {viewReport.cols.map((col, idx) => (
+                          <th
+                            key={col}
+                            style={idx === viewReport.cols.length - 1 ? { textAlign: 'right' } : undefined}
+                          >
+                            {col}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {viewReport.dataRows.length === 0 ? (
+                        <tr>
+                          <td colSpan={viewReport.cols.length} style={{ textAlign: 'center', color: 'var(--text-dim)', padding: '28px 16px' }}>
+                            {viewReport.emptyText}
+                          </td>
+                        </tr>
+                      ) : (
+                        viewReport.dataRows.map((row, rIdx) => (
+                          <tr key={rIdx}>
+                            {viewReport.cols.map((col, cIdx) => {
+                              const isLast = cIdx === viewReport.cols.length - 1;
+                              return (
+                                <td
+                                  key={col}
+                                  className={isLast ? `amount-cell is-num ${viewReport.isExpense ? 'amount-neg' : 'amount-pos'}` : ''}
+                                >
+                                  {row[col] ?? '—'}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="pl-view-footer">
+                  <button type="button" className="pl-view-close-btn" onClick={() => setViewingCategory(null)}>
+                    Close
+                  </button>
+                </div>
+              </div>
+            )}
+          </Modal>
+        );
+      })()}
     </div>
   );
 };

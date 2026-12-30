@@ -1,3 +1,5 @@
+import { formatDateDMY } from './dateFormat';
+
 /**
  * Calculates rental days based on a 24-hour cycle with an optional grace period.
  * 
@@ -256,7 +258,7 @@ Phone: ${record.clientPhone || 'N/A'}
 NIC: ${record.clientNic || 'N/A'}
 Pickup: ${record.pickupLocation || 'N/A'}
 Return: ${record.returnLocation || 'N/A'}
-Date: ${new Date(record.pickupDate || new Date()).toLocaleDateString()} to ${new Date(record.returnDate || new Date()).toLocaleDateString()}
+Date: ${formatDateDMY(record.pickupDate || new Date())} to ${formatDateDMY(record.returnDate || new Date())}
 ${record.notes ? `Notes: ${record.notes}` : ''}
 
 Items Booked:

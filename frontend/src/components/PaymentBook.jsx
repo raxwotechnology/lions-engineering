@@ -10,6 +10,7 @@ import '../styles/forms.css';
 import '../styles/books.css';
 import ToolFilter from './ToolFilter';
 import { confirmDialog, toast } from '../utils/feedback';
+import { formatDateDMY } from '../utils/dateFormat';
 
 /* ─── Helpers ────────────────────────────────────────────────── */
 const fmt = (n) => `LKR ${Number(n || 0).toLocaleString()}`;
@@ -70,7 +71,7 @@ const PaymentBook = () => {
     _id:  item._id,
 
     /* ── display fields ── */
-    'DATE':      item.date ? new Date(item.date).toLocaleDateString() : '—',
+    'DATE':      formatDateDMY(item.date),
     'CLIENT':    safe(item.client),
     'TOOL':      safe(item.tool || item.vehicle),
     'HIRE AMT':  fmt(item.hireAmount),

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import api from '../services/api';
 import { ArrowLeft, User, Lock, Loader2, ShieldCheck, Wrench } from 'lucide-react';
+import logoUrl from '../logo.png';
 import './Login.css';
 
 const TOOL_BRAND_IMAGE = 'https://images.unsplash.com/photo-1581094794329-c8112a89af12?q=80&w=800&auto=format&fit=crop';
@@ -58,7 +59,11 @@ const Login = ({ onLoginSuccess, roleContext, onBack, appSettings }) => {
         <div className="visual-overlay" style={{ display: 'none' }}></div>
         <div className="visual-content">
           <div className="tool-brand-mark" aria-hidden="true">
-            <img src={TOOL_BRAND_IMAGE} alt="" className="tool-brand-photo" />
+            <img
+              src={appSettings?.logo || appSettings?.companyLogo || logoUrl}
+              alt={appSettings?.companyName || 'Company Logo'}
+              className="tool-brand-photo"
+            />
             <div className="tool-brand-icon"><Wrench size={28} /></div>
           </div>
           <h1>{appSettings?.companyName || 'Professional'} <br /><span>Inventory.</span></h1>

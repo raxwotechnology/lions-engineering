@@ -228,7 +228,11 @@ async function getNextSequence(name) {
 // Get dashboard insights (Top tools, Top customers)
 router.get('/insights', authMiddleware, async (req, res) => {
   try {
-    const bookings = await Booking.find().populate('tool');
+    // Only fetch fields needed for aggregation; avoid pulling base64 ID card images.
+    const bookings = await Booking.find()
+      .select('tool clientName totalAmount')
+      .populate('tool', 'number model')
+      .lean();
     
     // Top Tools
     const toolStats = {};
@@ -384,7 +388,12 @@ router.get('/bill/view/:token', async (req, res) => {
 router.get('/', authMiddleware, async (req, res) => {
   try {
     // Keep this route fast: no heavy populate; use `.lean()` and only backfill invoiceNo when missing.
-    const bookings = await Booking.find().sort({ createdAt: -1 }).lean();
+    const isLite = req.query.lite === '1' || req.query.lite === 'true';
+    const bookingQuery = Booking.find().sort({ createdAt: -1 });
+    if (isLite) {
+      bookingQuery.select('-customerIdFront -customerIdBack');
+    }
+    const bookings = await bookingQuery.lean();
 
     const isMissingInvoiceNo = (v) => {
       if (v === null || v === undefined) return true;

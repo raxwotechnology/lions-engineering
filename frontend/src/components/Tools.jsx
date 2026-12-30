@@ -3,12 +3,39 @@ import DataTable from './DataTable';
 import Modal from './Modal';
 import { toolAPI, markLeasePayment } from '../services/api';
 import { generatePDFReport } from '../utils/reportGenerator';
-import { Download, Search, RefreshCw, PlusCircle, CheckCircle, XCircle, CreditCard, ChevronRight, Wrench, Info, AlertCircle, Package, Trash2, FileText, Plus, Eye, Users } from 'lucide-react';
+import { Download, Search, RefreshCw, PlusCircle, CheckCircle, AlertCircle, Package, Trash2, FileText, Eye, Users, ChevronDown, CreditCard, User, Building2, Phone, Calendar } from 'lucide-react';
 import '../styles/forms.css';
 import '../styles/books.css';
+import './InventoryDashboard.css';
 import RecordDetails from './RecordDetails';
 import ToolForm from './ToolForm';
 import { confirmDialog, toast } from '../utils/feedback';
+import { formatDateDMY } from '../utils/dateFormat';
+
+const getCategoryBadgeClass = (category = '') => {
+  const cat = String(category).trim().toLowerCase();
+  if (cat.includes('electric') || cat.includes('power')) return 'inv-cat-blue';
+  if (cat.includes('kitchen') || cat.includes('wood') || cat.includes('welding')) return 'inv-cat-amber';
+  if (cat.includes('garden') || cat.includes('agri')) return 'inv-cat-green';
+  if (cat.includes('plumb') || cat.includes('water') || cat.includes('clean')) return 'inv-cat-indigo';
+  return 'inv-cat-slate';
+};
+
+const getStatusPillClass = (status = 'Available') => {
+  switch (status) {
+    case 'Available':
+      return 'is-available';
+    case 'Booked':
+      return 'is-booked';
+    case 'Maintaining':
+      return 'is-maintaining';
+    case 'Under Repair':
+    case 'Unavailable':
+      return 'is-danger';
+    default:
+      return 'is-booked';
+  }
+};
 
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
@@ -92,6 +119,8 @@ const Tools = () => {
   const [toolRecords, setToolRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
   const [activeTab, setActiveTab] = useState('inventory');
 
   const columns = ['TOOL ID / SERIAL', 'MODEL', 'CATEGORY', 'DAILY RATE', 'QUANTITY', 'CURRENTLY WITH', 'STATUS', 'ACTION'];
@@ -131,84 +160,111 @@ const Tools = () => {
     try {
       const res = await toolAPI.get();
       const raw = Array.isArray(res.data) ? res.data : [];
-      const formatted = raw.map(t => ({
-        ...t,
-        rawData: t,
-        'TOOL ID / SERIAL': <strong style={{ color: 'var(--text-main)' }}>{t.number || '—'}</strong>,
-        'MODEL': t.model || '—',
-        'CATEGORY': <span className="status-badge status-confirmed" style={{ background: 'var(--bg-side)', color: 'var(--text-main)' }}>{t.category}</span>,
-        'DAILY RATE': <strong style={{ color: 'var(--accent)' }}>LKR {(t.dailyRate || 0).toLocaleString()}</strong>,
-        'QUANTITY': (
-          <span className="status-badge status-confirmed" style={{ background: 'var(--bg-side)', color: 'var(--text-main)', fontWeight: 800 }}>
-            {t.stock ?? 1}
-          </span>
-        ),
-        'CURRENTLY WITH': Array.isArray(t.activeHolders) && t.activeHolders.length > 0 ? (
-          <button
-            type="button"
-            className="booking-btn-view"
-            onClick={(e) => {
-              e.stopPropagation();
-              setHoldersModalTool(t);
-            }}
-            title="View customers / owner holding this tool"
-            style={{ padding: '5px 12px', fontSize: '0.78rem' }}
-          >
-            <Eye size={14} />
-            <span>View ({t.activeHolders.length})</span>
-          </button>
-        ) : (
-          <span style={{ fontSize: '0.78rem', color: 'var(--text-dim)' }}>In Warehouse</span>
-        ),
-        'STATUS': (
-          <select
-            value={t.status || 'Available'}
-            onChange={e => handleStatusChange(t._id, e.target.value)}
-            onClick={e => e.stopPropagation()}
-            style={{
-              border: 'none',
-              borderRadius: '8px',
-              padding: '5px 10px',
-              fontWeight: 700,
-              fontSize: '0.78rem',
-              cursor: 'pointer',
-              background: t.status === 'Available' ? 'var(--success-soft)' : t.status === 'Booked' ? 'var(--accent-soft)' : t.status === 'Maintaining' ? '#fef9c3' : '#fee2e2',
-              color: t.status === 'Available' ? 'var(--success)' : t.status === 'Booked' ? 'var(--accent)' : t.status === 'Maintaining' ? '#a16207' : 'var(--danger)'
-            }}
-          >
-            <option value="Available">Available</option>
-            <option value="Booked">Booked</option>
-            <option value="Maintaining">Maintaining</option>
-            <option value="Under Repair">Under Repair</option>
-            <option value="Unavailable">Unavailable</option>
-          </select>
-        ),
-        'ACTION': (
-          <div className="table-actions" onClick={e => e.stopPropagation()}>
-            <button className="action-icon-btn btn-details" onClick={() => { setSelectedRecord(t); setIsModalOpen(true); }} title="Edit Tool">
-              <FileText />
+      const formatted = raw.map(t => {
+        const qty = t.stock ?? 1;
+        const holdersCount = Array.isArray(t.activeHolders) ? t.activeHolders.length : 0;
+        return {
+          ...t,
+          rawData: t,
+          'TOOL ID / SERIAL': <strong className="inv-tool-id">{t.number || '—'}</strong>,
+          'MODEL': <span className="inv-tool-model">{t.model || '—'}</span>,
+          'CATEGORY': (
+            <span className={`inv-cat-pill ${getCategoryBadgeClass(t.category)}`}>
+              {(t.category || 'GENERAL').toUpperCase()}
+            </span>
+          ),
+          'DAILY RATE': <strong className="inv-rate-val">LKR {(t.dailyRate || 0).toLocaleString()}</strong>,
+          'QUANTITY': (
+            <span className={`inv-qty-pill ${qty > 0 ? 'has-stock' : 'no-stock'}`}>
+              {qty}
+            </span>
+          ),
+          'CURRENTLY WITH': (
+            <button
+              type="button"
+              className={`inv-eye-btn ${holdersCount > 0 ? 'has-holders' : ''}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setHoldersModalTool(t);
+              }}
+              title={holdersCount > 0 ? `View ${holdersCount} active holder(s)` : 'In Warehouse — click for details'}
+            >
+              <Eye size={16} />
+              {holdersCount > 0 && <span className="inv-eye-dot" />}
             </button>
-            {canManage && (
-              <button className="action-icon-btn btn-delete" onClick={() => handleDelete(t._id)} title="Delete Tool">
-                <Trash2 />
+          ),
+          'STATUS': (
+            <div
+              className={`inv-status-pill ${getStatusPillClass(t.status || 'Available')}`}
+              onClick={e => e.stopPropagation()}
+            >
+              <span className="inv-status-dot" />
+              <select
+                className="inv-status-select"
+                value={t.status || 'Available'}
+                onChange={e => handleStatusChange(t._id, e.target.value)}
+                aria-label={`Status for ${t.number || 'tool'}`}
+              >
+                <option value="Available">Available</option>
+                <option value="Booked">Booked</option>
+                <option value="Maintaining">Maintaining</option>
+                <option value="Under Repair">Under Repair</option>
+                <option value="Unavailable">Unavailable</option>
+              </select>
+              <ChevronDown size={14} className="inv-status-chevron" />
+            </div>
+          ),
+          'ACTION': (
+            <div className="table-actions inv-row-actions" onClick={e => e.stopPropagation()}>
+              <button className="action-icon-btn inv-edit-btn" onClick={() => { setSelectedRecord(t); setIsModalOpen(true); }} title="Edit Tool">
+                <FileText size={15} />
               </button>
-            )}
-          </div>
-        )
-      }));
+              {canManage && (
+                <button className="action-icon-btn inv-del-btn" onClick={() => handleDelete(t._id)} title="Delete Tool">
+                  <Trash2 size={15} />
+                </button>
+              )}
+            </div>
+          )
+        };
+      });
       setToolRecords(formatted);
     } catch (err) { console.error('Tools: Fetch failed', err); }
     finally { setLoading(false); }
   };
 
+  const categories = useMemo(() => {
+    const set = new Set();
+    toolRecords.forEach(r => {
+      const cat = (r.rawData?.category || '').trim();
+      if (cat) set.add(cat);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [toolRecords]);
+
+  const statuses = useMemo(() => {
+    const base = ['Available', 'Booked', 'Maintaining', 'Under Repair', 'Unavailable'];
+    const set = new Set(base);
+    toolRecords.forEach(r => {
+      const st = (r.rawData?.status || '').trim();
+      if (st) set.add(st);
+    });
+    return Array.from(set);
+  }, [toolRecords]);
+
   const filteredRecords = useMemo(() => {
-    const q = searchQuery.toLowerCase();
-    return toolRecords.filter(r => !searchQuery || 
-      (r.rawData?.number || '').toLowerCase().includes(q) || 
-      (r.rawData?.model || '').toLowerCase().includes(q) ||
-      (r.rawData?.category || '').toLowerCase().includes(q)
-    );
-  }, [toolRecords, searchQuery]);
+    const q = searchQuery.toLowerCase().trim();
+    return toolRecords.filter(r => {
+      const rd = r.rawData || {};
+      const matchesSearch = !q ||
+        (rd.number || '').toLowerCase().includes(q) ||
+        (rd.model || '').toLowerCase().includes(q) ||
+        (rd.category || '').toLowerCase().includes(q);
+      const matchesCategory = categoryFilter === 'All' || (rd.category || '').trim() === categoryFilter;
+      const matchesStatus = statusFilter === 'All' || (rd.status || 'Available').trim() === statusFilter;
+      return matchesSearch && matchesCategory && matchesStatus;
+    });
+  }, [toolRecords, searchQuery, categoryFilter, statusFilter]);
 
   const handleExportPDF = () => {
     const exportColumns = ['ID', 'MODEL', 'CATEGORY', 'DAILY RATE', 'QUANTITY', 'STATUS'];
@@ -245,9 +301,9 @@ const Tools = () => {
       </div>
 
       {/* ── Unified Controls & Filters Bar ── */}
-      <div className="book-filters">
-        <div className="bf-top-row">
-          <div className="tab-switcher" style={{ margin: 0 }}>
+      <div className="book-filters inv-tools-toolbar">
+        <div className="bf-top-row inv-tools-row">
+          <div className="tab-switcher inv-tools-switcher" style={{ margin: 0 }}>
             <button
               type="button"
               onClick={() => setActiveTab('inventory')}
@@ -264,29 +320,56 @@ const Tools = () => {
             </button>
           </div>
 
-          <div className="search-box-unified" style={{ minWidth: '260px' }}>
-            <Search className="search-icon" size={18} />
+          <div className="search-box-unified inv-tools-search">
+            <Search className="search-icon" size={16} />
             <input
               type="text"
-              placeholder="Search inventory by ID, Model, Category..."
+              placeholder="Search by tool ID, model or category"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
             />
           </div>
 
-          <div className="bf-action-btns">
+          {activeTab === 'inventory' && (
+            <div className="inv-tools-selects">
+              <select
+                className="bf-tool-select inv-filter-select"
+                aria-label="Filter by Category"
+                value={categoryFilter}
+                onChange={e => setCategoryFilter(e.target.value)}
+              >
+                <option value="All">All Categories</option>
+                {categories.map(cat => (
+                  <option key={cat} value={cat}>{cat}</option>
+                ))}
+              </select>
+              <select
+                className="bf-tool-select inv-filter-select"
+                aria-label="Filter by Status"
+                value={statusFilter}
+                onChange={e => setStatusFilter(e.target.value)}
+              >
+                <option value="All">All Statuses</option>
+                {statuses.map(st => (
+                  <option key={st} value={st}>{st}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className="bf-action-btns inv-tools-actions">
             <button className="utility-icon-btn" onClick={fetchTools} title="Refresh Data">
-              <RefreshCw size={18} className={loading ? 'spinner' : ''} />
+              <RefreshCw size={17} className={loading ? 'spinner' : ''} />
             </button>
             <button className="utility-icon-btn" onClick={handleExportPDF} title="Export PDF">
-              <Download size={18} />
+              <Download size={17} />
             </button>
             {canManage && (
               <button
-                className="add-btn"
+                className="add-btn inv-add-tool-btn"
                 onClick={() => { setSelectedRecord(null); setIsModalOpen(true); }}
               >
-                <PlusCircle size={18} /> Add Tool
+                <PlusCircle size={17} /> Add Tool
               </button>
             )}
           </div>
@@ -295,13 +378,18 @@ const Tools = () => {
 
       {/* ── Main Content Area ── */}
       {activeTab === 'inventory' ? (
-        <div className="compliance-card" style={{ padding: 0, overflow: 'hidden' }}>
+        <div className="compliance-card inv-tools-table-card" style={{ padding: 0, overflow: 'hidden' }}>
           <DataTable
             columns={columns}
             data={filteredRecords}
             loading={loading}
             onRowClick={(row) => { setSelectedRecord(row); setViewModalOpen(true); }}
           />
+          {!loading && (
+            <div className="inv-table-footer">
+              Showing {filteredRecords.length} of {toolRecords.length} {toolRecords.length === 1 ? 'tool' : 'tools'}
+            </div>
+          )}
         </div>
       ) : (
         <LeasingBook
@@ -322,76 +410,109 @@ const Tools = () => {
         onClose={() => setHoldersModalTool(null)}
         title={`Taken By — ${holdersModalTool?.number || ''}${holdersModalTool?.model ? ` (${holdersModalTool.model})` : ''}`}
       >
-        {holdersModalTool && (
-          <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '65vh', overflowY: 'auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.82rem', color: 'var(--text-dim)', paddingBottom: '6px', borderBottom: '1px solid var(--border)' }}>
-              <span>
-                <Users size={14} style={{ verticalAlign: 'middle', marginRight: '6px' }} />
-                Active Holders: <strong>{(holdersModalTool.activeHolders || []).length}</strong>
-              </span>
-              <span>
-                In Stock: <strong>{holdersModalTool.stock ?? 0}</strong>
-              </span>
-            </div>
-
-            {(holdersModalTool.activeHolders || []).length === 0 ? (
-              <p style={{ margin: 0, color: 'var(--text-dim)', textAlign: 'center', padding: '16px 0' }}>
-                All units are currently in the warehouse.
-              </p>
-            ) : (
-              (holdersModalTool.activeHolders || []).map((h, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: '10px',
-                    padding: '12px 14px',
-                    borderRadius: '10px',
-                    border: '1px solid var(--border)',
-                    background: 'var(--bg-main)'
-                  }}
-                >
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <strong style={{ color: 'var(--text-main)' }}>
-                        {h.type === 'Owner' ? '🏢 ' : '👤 '}{h.name}
-                      </strong>
-                      <span
-                        className="status-badge"
-                        style={{
-                          fontSize: '0.7rem',
-                          fontWeight: 800,
-                          background: h.type === 'Owner' ? 'var(--accent-soft)' : 'rgba(245, 158, 11, 0.15)',
-                          color: h.type === 'Owner' ? 'var(--accent)' : '#b45309'
-                        }}
-                      >
-                        Qty: {h.qty}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginTop: '4px' }}>
-                      {h.type === 'Customer' && h.phone && <span>📞 {h.phone} · </span>}
-                      {h.type === 'Customer' && h.invoiceNo && <span>{h.invoiceNo} · </span>}
-                      {h.type === 'Owner' && h.purpose && <span>{h.purpose} · </span>}
-                      {h.returnDate ? `Due: ${new Date(h.returnDate).toLocaleDateString()}` : (h.takenDate ? `Taken: ${new Date(h.takenDate).toLocaleDateString()}` : '')}
-                    </div>
+        {holdersModalTool && (() => {
+          const holders = Array.isArray(holdersModalTool.activeHolders) ? holdersModalTool.activeHolders : [];
+          const inStock = holdersModalTool.stock ?? 0;
+          const totalOut = holders.reduce((s, h) => s + (Number(h.qty) || 1), 0);
+          return (
+            <div className="inv-holders-modal">
+              <div className="inv-holders-summary">
+                <div className="inv-holders-stat">
+                  <div className="inv-holders-stat-icon is-indigo">
+                    <Users size={16} />
                   </div>
-                  <span className={`status-badge ${h.type === 'Owner' ? 'status-confirmed' : 'status-active'}`}>
-                    {h.type === 'Owner' ? 'Owner Use' : (h.status || 'Rented')}
-                  </span>
+                  <div>
+                    <span className="inv-holders-stat-label">Active Holders</span>
+                    <strong className="inv-holders-stat-val">
+                      {holders.length} {holders.length === 1 ? 'Person' : 'People'}{totalOut > 0 ? ` (${totalOut} Out)` : ''}
+                    </strong>
+                  </div>
                 </div>
-              ))
-            )}
+                <div className="inv-holders-stat">
+                  <div className={`inv-holders-stat-icon ${inStock > 0 ? 'is-green' : 'is-slate'}`}>
+                    <Package size={16} />
+                  </div>
+                  <div>
+                    <span className="inv-holders-stat-label">Warehouse Stock</span>
+                    <strong className={`inv-holders-stat-val ${inStock > 0 ? 'is-green' : ''}`}>
+                      {inStock} {inStock === 1 ? 'Unit' : 'Units'} Available
+                    </strong>
+                  </div>
+                </div>
+              </div>
 
-            <div className="modal-actions" style={{ marginTop: '4px' }}>
-              <button type="button" className="cancel-btn" onClick={() => setHoldersModalTool(null)}>
-                Close
-              </button>
+              <div className="inv-holders-body">
+                {holders.length === 0 ? (
+                  <div className="inv-holders-empty">
+                    <CheckCircle size={18} />
+                    <span>All units are currently in the warehouse with no active checkouts.</span>
+                  </div>
+                ) : (
+                  holders.map((h, idx) => {
+                    const isOwner = h.type === 'Owner';
+                    const rawStatus = isOwner ? 'Owner Use' : (h.status || 'Rented');
+                    const statusTone = isOwner
+                      ? 'is-indigo'
+                      : String(rawStatus).toLowerCase().includes('overdue')
+                        ? 'is-danger'
+                        : String(rawStatus).toLowerCase().includes('confirm')
+                          ? 'is-purple'
+                          : 'is-green';
+                    const displayDate = h.returnDate || h.takenDate;
+                    const dateLabel = h.returnDate ? 'Due' : 'Taken';
+                    return (
+                      <div key={idx} className="inv-holder-item">
+                        <div className="inv-holder-left">
+                          <div className={`inv-holder-avatar ${isOwner ? 'is-owner' : ''}`}>
+                            {isOwner ? <Building2 size={17} /> : <User size={17} />}
+                          </div>
+                          <div className="inv-holder-details">
+                            <div className="inv-holder-name-row">
+                              <strong className="inv-holder-name">{h.name || 'Customer'}</strong>
+                              <span className={`inv-holder-qty ${isOwner ? 'is-owner' : ''}`}>
+                                Qty: {h.qty || 1}
+                              </span>
+                            </div>
+                            <div className="inv-holder-meta">
+                              {!isOwner && h.phone && (
+                                <span className="inv-holder-chip">
+                                  <Phone size={12} /> {h.phone}
+                                </span>
+                              )}
+                              {!isOwner && h.invoiceNo && (
+                                <span className="inv-holder-chip is-inv">
+                                  <FileText size={12} /> {h.invoiceNo}
+                                </span>
+                              )}
+                              {isOwner && h.purpose && (
+                                <span className="inv-holder-chip">{h.purpose}</span>
+                              )}
+                              {displayDate && (
+                                <span className="inv-holder-chip">
+                                  <Calendar size={12} /> {dateLabel}: {formatDateDMY(displayDate)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                        <span className={`inv-holder-status ${statusTone}`}>
+                          <span className="inv-holder-status-dot" />
+                          {rawStatus}
+                        </span>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="inv-holders-footer">
+                <button type="button" className="inv-holders-close-btn" onClick={() => setHoldersModalTool(null)}>
+                  Close
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </Modal>
 
       <Modal isOpen={isModalOpen} onClose={() => { setIsModalOpen(false); setSelectedRecord(null); }} title={selectedRecord ? 'Edit Tool' : 'Register Tool'}>

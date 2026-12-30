@@ -2,6 +2,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { attendanceAPI, employeeAPI } from '../services/api';
 import DataTable from './DataTable';
 import { generateGenericReportPDF } from '../utils/genericReportGenerator';
+import { formatDateDMY } from '../utils/dateFormat';
+import DateInputDMY from './DateInputDMY';
 import {
   Calendar,
   CheckCircle,
@@ -201,7 +203,7 @@ const AttendanceBook = ({ mode = 'daily' }) => {
     });
   }, [validAttendance, reportDate, reportSearch]);
 
-  const reportPeriodLabel = reportDate || 'All Dates';
+  const reportPeriodLabel = reportDate ? formatDateDMY(reportDate) : 'All Dates';
 
   const reportLogRows = useMemo(() => {
     const empByName = new Map(employees.map((e) => [e.name, e]));
@@ -209,13 +211,14 @@ const AttendanceBook = ({ mode = 'daily' }) => {
       .sort((a, b) => toRecordYMD(b.date).localeCompare(toRecordYMD(a.date)))
       .map((r) => {
         const ymd = toRecordYMD(r.date);
+        const dmy = formatDateDMY(ymd || r.date);
         const emp = empByName.get(r.employee);
         return {
-          dateStr: ymd,
+          dateStr: dmy,
           employee: r.employee,
           role: emp?.role || 'Staff',
           statusText: r.status,
-          DATE: <strong>{ymd}</strong>,
+          DATE: <strong>{dmy}</strong>,
           EMPLOYEE: <strong style={{ color: 'var(--text-main)' }}>{r.employee}</strong>,
           ROLE: emp?.role || 'Staff',
           STATUS: (
@@ -244,7 +247,7 @@ const AttendanceBook = ({ mode = 'daily' }) => {
     const leave = empLogs.filter((r) => r.status === 'Leave').length;
 
     const rows = empLogs.map((r) => ({
-      DATE: toRecordYMD(r.date),
+      DATE: formatDateDMY(toRecordYMD(r.date) || r.date),
       EMPLOYEE: employeeName,
       ROLE: role,
       STATUS: r.status
@@ -686,15 +689,12 @@ const AttendanceBook = ({ mode = 'daily' }) => {
 
             <div className="bf-tabs-row">
               <div className="period-filter-bar" style={{ width: 'auto' }}>
-                <div className="period-select-wrapper period-date-wrapper" style={{ width: '158px' }}>
-                  <Calendar size={16} />
-                  <input
-                    type="date"
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                    aria-label="Attendance Date"
-                  />
-                </div>
+                <DateInputDMY
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  style={{ width: '158px' }}
+                  aria-label="Attendance Date"
+                />
                 <button
                   type="button"
                   className={`period-quick-btn ${date === getTodayLocalYMD() ? 'active' : ''}`}
@@ -1240,7 +1240,7 @@ const AttendanceBook = ({ mode = 'daily' }) => {
                         {detailEmployeeLogs.map((log, idx) => (
                           <tr key={log._id || idx} style={{ borderBottom: '1px solid var(--border-soft)' }}>
                             <td style={{ padding: '9px 6px', fontWeight: 700, color: 'var(--text-main)' }}>
-                              {toRecordYMD(log.date)}
+                              {formatDateDMY(toRecordYMD(log.date) || log.date)}
                             </td>
                             <td style={{ padding: '9px 6px', textAlign: 'right' }}>
                               <span
@@ -1310,16 +1310,13 @@ const AttendanceBook = ({ mode = 'daily' }) => {
                 </div>
 
                 <div className="period-filter-bar" style={{ width: 'auto', gap: '6px', flexWrap: 'nowrap' }}>
-                  <div className="period-select-wrapper period-date-wrapper" style={{ width: '146px', minWidth: '146px' }}>
-                    <Calendar size={16} />
-                    <input
-                      type="date"
-                      value={reportDate}
-                      onChange={(e) => setReportDate(e.target.value)}
-                      title="Filter by specific date"
-                      aria-label="Filter report by date"
-                    />
-                  </div>
+                  <DateInputDMY
+                    value={reportDate}
+                    onChange={(e) => setReportDate(e.target.value)}
+                    style={{ width: '148px', minWidth: '148px' }}
+                    title="Filter by specific date"
+                    aria-label="Filter report by date"
+                  />
                   <button
                     type="button"
                     className={`period-quick-btn ${reportDate === getTodayLocalYMD() ? 'active' : ''}`}

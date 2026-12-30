@@ -1,3 +1,5 @@
+import { formatDateDMY } from './dateFormat';
+
 export const DEFAULT_SMS_BOOKING_TEMPLATE = `--- {companyName} BOOKING BILL ---
 Customer: {clientName}
 Phone: {clientPhone}
@@ -213,8 +215,8 @@ export function previewSmsTemplate(template, companyName = 'LION TOOLS') {
     '{clientNic}': booking.clientNic,
     '{pickupLocation}': booking.pickupLocation,
     '{returnLocation}': booking.returnLocation,
-    '{pickupDate}': new Date(booking.pickupDate).toLocaleDateString(),
-    '{returnDate}': new Date(booking.returnDate).toLocaleDateString(),
+    '{pickupDate}': formatDateDMY(booking.pickupDate),
+    '{returnDate}': formatDateDMY(booking.returnDate),
     '{toolNo}': itemsBreakdown,
     '{itemsBreakdown}': itemsBreakdown,
     '{accessoriesLine}': '',

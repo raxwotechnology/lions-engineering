@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { toolAPI, clientAPI, paymentAPI } from '../services/api';
 import Autocomplete from './Autocomplete';
+import DateInputDMY from './DateInputDMY';
 import '../styles/books.css';
 import '../styles/forms.css';
 
@@ -163,7 +164,7 @@ const PaymentForm = ({ onSubmit, onCancel, initialData }) => {
 
             <div className="form-group">
               <label>Date *</label>
-              <input type="date" name="date" value={form.date} onChange={handleChange} required />
+              <DateInputDMY name="date" value={form.date} onChange={handleChange} required />
             </div>
 
             <div className="form-group">

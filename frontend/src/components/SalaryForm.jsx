@@ -3,6 +3,8 @@ import { vehicleAPI, employeeAPI, hireAPI, attendanceAPI, advanceAPI } from '../
 import Autocomplete from './Autocomplete';
 import '../styles/forms.css';
 import { toast } from '../utils/feedback';
+import { formatDateDMY } from '../utils/dateFormat';
+import DateInputDMY from './DateInputDMY';
 
 const SalaryForm = ({ onSubmit, onCancel, initialData }) => {
   const [vehicles, setVehicles] = useState([]);
@@ -339,7 +341,7 @@ const SalaryForm = ({ onSubmit, onCancel, initialData }) => {
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
               <div className="form-group" style={{ flex: '1 1 130px', marginBottom: 0 }}>
                 <label>Date</label>
-                <input type="date" value={dailyDraft.date} onChange={e => setDailyDraft(p => ({ ...p, date: e.target.value }))} />
+                <DateInputDMY value={dailyDraft.date} onChange={e => setDailyDraft(p => ({ ...p, date: e.target.value }))} />
               </div>
               <div className="form-group" style={{ flex: '1 1 80px', marginBottom: 0 }}>
                 <label>OT Hrs</label>
@@ -359,7 +361,7 @@ const SalaryForm = ({ onSubmit, onCancel, initialData }) => {
               <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 {formData.dailyEntries.map(entry => (
                   <div key={entry.date} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem', padding: '6px 10px', borderRadius: '8px', background: 'var(--bg-card)', border: '1px solid var(--border-soft)' }}>
-                    <span><strong>{entry.date}</strong> — OT: {entry.otHours || 0}h (LKR {(entry.otAmount || 0).toLocaleString()}) · Incentive: LKR {(entry.incentive || 0).toLocaleString()}</span>
+                    <span><strong>{formatDateDMY(entry.date)}</strong> — OT: {entry.otHours || 0}h (LKR {(entry.otAmount || 0).toLocaleString()}) · Incentive: LKR {(entry.incentive || 0).toLocaleString()}</span>
                     <button type="button" onClick={() => removeDailyEntry(entry.date)} style={{ border: 'none', background: 'transparent', color: '#ef4444', cursor: 'pointer', fontWeight: 700 }}>Remove</button>
                   </div>
                 ))}
@@ -389,7 +391,7 @@ const SalaryForm = ({ onSubmit, onCancel, initialData }) => {
             </div>
             <div className="form-group">
               <label>Payment Date</label>
-              <input type="date" name="paymentDate" value={formData.paymentDate} onChange={handleChange} />
+              <DateInputDMY name="paymentDate" value={formData.paymentDate} onChange={handleChange} />
             </div>
           </div>
         </div>

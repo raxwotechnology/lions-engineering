@@ -3,6 +3,8 @@ import DataTable from './DataTable';
 import Modal from './Modal';
 import { ownerToolUseAPI, toolAPI } from '../services/api';
 import { confirmDialog, toast } from '../utils/feedback';
+import { formatDateDMY } from '../utils/dateFormat';
+import DateInputDMY from './DateInputDMY';
 import {
   Briefcase,
   Package,
@@ -206,6 +208,13 @@ const OwnerToolUse = () => {
 
   return (
     <div className="book-container">
+      {/* ── Header ── */}
+      <div className="book-header" style={{ marginBottom: '10px' }}>
+        <div className="header-title">
+          <h2>Owner Tool Use</h2>
+        </div>
+        <p className="header-subtitle">Internal Tool Checkouts</p>
+      </div>
       {/* ── Summary KPI Cards ── */}
       <div className="book-summary">
         <div className="summary-item">
@@ -300,7 +309,7 @@ const OwnerToolUse = () => {
               'RETURNED': `${r.returnedQuantity || 0} / ${r.quantity || 1}`,
               'TAKEN BY': <strong>{r.takenBy || 'Owner'}</strong>,
               'PURPOSE / WORK': r.purpose || 'Personal business work',
-              'TAKEN DATE': r.takenDate ? new Date(r.takenDate).toLocaleDateString() : '—',
+              'TAKEN DATE': formatDateDMY(r.takenDate),
               STATUS: (
                 <span
                   className={`status-badge ${
@@ -403,8 +412,7 @@ const OwnerToolUse = () => {
                 </div>
                 <div className="form-group">
                   <label>Taken Date</label>
-                  <input
-                    type="date"
+                  <DateInputDMY
                     value={formData.takenDate}
                     onChange={(e) => setFormData((prev) => ({ ...prev, takenDate: e.target.value }))}
                     required
@@ -415,8 +423,7 @@ const OwnerToolUse = () => {
               <div className="form-grid-2" style={{ marginTop: '14px' }}>
                 <div className="form-group">
                   <label>Expected Return Date (Optional)</label>
-                  <input
-                    type="date"
+                  <DateInputDMY
                     value={formData.expectedReturnDate}
                     onChange={(e) => setFormData((prev) => ({ ...prev, expectedReturnDate: e.target.value }))}
                   />

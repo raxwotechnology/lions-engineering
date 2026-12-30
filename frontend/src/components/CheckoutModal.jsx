@@ -3,6 +3,8 @@ import Modal from './Modal';
 import api from '../services/api';
 import { toast } from '../utils/feedback';
 import { calculate24HourRentalDays } from '../utils/bookingCalculations';
+import { formatDateDMY } from '../utils/dateFormat';
+import DateInputDMY from './DateInputDMY';
 import './CheckoutModal.css';
 
 export default function CheckoutModal({ isOpen, onClose, bookingRecord, accounts, onComplete }) {
@@ -376,7 +378,7 @@ export default function CheckoutModal({ isOpen, onClose, bookingRecord, accounts
             {/* ─── Expected Return & Overdue ─── */}
             <div className="rp-item-dates">
               <span className="rp-date-pill">
-                📅 Expected {expRetDate.toLocaleDateString()}
+                📅 Expected {formatDateDMY(expRetDate)}
               </span>
               {overdueDays > 0 && (
                 <span className="rp-overdue-pill">
@@ -389,9 +391,9 @@ export default function CheckoutModal({ isOpen, onClose, bookingRecord, accounts
             <div className="rp-controls-grid rp-controls-grid--return">
               <div className="rp-control-field">
                 <label className="rp-control-label">Return Date</label>
-                <input
-                  type="date"
+                <DateInputDMY
                   className="rp-control-input"
+                  showIcon={false}
                   value={row.date}
                   onChange={e => {
                     const newDate = e.target.value;

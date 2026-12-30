@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Download, ShieldCheck, User, Calendar, Package, MapPin, Phone, Mail, Printer, CheckCircle, Eye, RefreshCw, AlertTriangle, Clock, ArrowRight, RotateCcw, Send, MessageSquare, Copy, ExternalLink, Link as LinkIcon } from 'lucide-react';
+import { Download, ShieldCheck, User, Calendar, Package, MapPin, Phone, Mail, Printer, CheckCircle, Eye, RefreshCw, AlertTriangle, Clock, ArrowRight, RotateCcw, Send, MessageSquare, Copy, ExternalLink, Link as LinkIcon, Wrench, CreditCard, Zap, FileText, Building2 } from 'lucide-react';
 import { generateInvoicePDF, generateQuotationPDF } from '../utils/billingGenerator';
 import api, { bookingAPI } from '../services/api';
 import Modal from './Modal';
 import { toast } from '../utils/feedback';
 import { calculate24HourRentalDays } from '../utils/bookingCalculations';
 import { formatPermissionsSummary } from '../utils/permissions';
+import { formatDateDMY, formatDateTimeDMY } from '../utils/dateFormat';
+import DateInputDMY from './DateInputDMY';
 import logoUrl from '../logo.png';
 import './RecordDetails.css';
 
@@ -37,11 +39,7 @@ const QuotationDocumentView = ({ data }) => {
     ? settings.phones
     : (settings?.phone ? [settings.phone] : ['074 1620948']);
 
-  const formattedDate = data.date ? new Date(data.date).toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric'
-  }) : '—';
+  const formattedDate = formatDateDMY(data.date);
 
   return (
     <div className="quotation-doc-container">
@@ -391,6 +389,217 @@ const QuotationDocumentView = ({ data }) => {
   );
 };
 
+const ToolProfileView = ({ data }) => {
+  const tool = data?.rawData || data || {};
+  const holders = Array.isArray(tool.activeHolders) ? tool.activeHolders : [];
+  const status = tool.status || 'Available';
+  const qty = tool.stock ?? 0;
+
+  const formatShortDate = (val) => formatDateDMY(val, 'Not set');
+
+  const getStatusClass = (st) => {
+    if (st === 'Available') return 'is-available';
+    if (st === 'Booked') return 'is-booked';
+    if (st === 'Maintaining') return 'is-maintaining';
+    return 'is-danger';
+  };
+
+  return (
+    <div className="tool-profile-view">
+      {/* Hero Banner */}
+      <div className="tool-profile-hero">
+        <div className="tool-profile-hero-left">
+          <div className="tool-profile-icon-box">
+            <Wrench size={22} />
+          </div>
+          <div className="tool-profile-title-wrap">
+            <div className="tool-profile-eyebrow">Tool ID / Serial</div>
+            <div className="tool-profile-heading-row">
+              <h3 className="tool-profile-id">{tool.number || '—'}</h3>
+              {tool.model && <span className="tool-profile-model">· {tool.model}</span>}
+            </div>
+            <div className="tool-profile-badges">
+              <span className="tool-profile-chip is-cat">
+                {(tool.category || 'GENERAL').toUpperCase()}
+              </span>
+              {tool.powerSource && (
+                <span className="tool-profile-chip is-power">
+                  <Zap size={11} />
+                  {tool.powerSource}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+        <div className={`tool-profile-status ${getStatusClass(status)}`}>
+          <span className="tool-profile-status-dot" />
+          <span>{status}</span>
+        </div>
+      </div>
+
+      {/* 3 Quick Metrics */}
+      <div className="tool-profile-metrics">
+        <div className="tool-metric-card">
+          <span className="tool-metric-label">Quantity In Stock</span>
+          <strong className={`tool-metric-value ${qty > 0 ? 'is-green' : 'is-muted'}`}>
+            {qty} {qty === 1 ? 'Unit' : 'Units'}
+          </strong>
+        </div>
+        <div className="tool-metric-card">
+          <span className="tool-metric-label">Daily Rental Rate</span>
+          <strong className="tool-metric-value is-blue">
+            LKR {Number(tool.dailyRate || 0).toLocaleString()}
+          </strong>
+        </div>
+        <div className="tool-metric-card">
+          <span className="tool-metric-label">Current Assignment</span>
+          <strong className={`tool-metric-value ${holders.length > 0 ? 'is-amber' : 'is-green'}`}>
+            {holders.length > 0 ? `${holders.length} Active Holder${holders.length > 1 ? 's' : ''}` : 'In Warehouse'}
+          </strong>
+        </div>
+      </div>
+
+      {/* Currently With / Taken By */}
+      <div className="tool-profile-card">
+        <div className="tool-profile-card-head">
+          <div className="tool-profile-card-title">
+            <User size={15} />
+            <span>Currently With / Taken By</span>
+          </div>
+          <span className={`tool-profile-head-pill ${holders.length > 0 ? 'is-active' : 'is-idle'}`}>
+            {holders.length > 0 ? `${holders.length} Active` : 'Warehouse'}
+          </span>
+        </div>
+
+        {holders.length > 0 ? (
+          <div className="tool-holders-list">
+            {holders.map((h, idx) => (
+              <div key={idx} className="tool-holder-row">
+                <div className="tool-holder-main">
+                  <div className={`tool-holder-avatar ${h.type === 'Owner' ? 'is-owner' : ''}`}>
+                    {h.type === 'Owner' ? <Building2 size={16} /> : <User size={16} />}
+                  </div>
+                  <div className="tool-holder-info">
+                    <div className="tool-holder-name-line">
+                      <strong className="tool-holder-name">{h.name || 'Customer'}</strong>
+                      <span className="tool-holder-qty-pill">Qty: {h.qty || 1}</span>
+                    </div>
+                    <div className="tool-holder-meta">
+                      {h.type === 'Customer' && h.phone && (
+                        <span className="tool-holder-meta-item">
+                          <Phone size={12} /> {h.phone}
+                        </span>
+                      )}
+                      {h.type === 'Customer' && h.invoiceNo && (
+                        <span className="tool-holder-meta-item is-inv">
+                          <FileText size={12} /> {h.invoiceNo}
+                        </span>
+                      )}
+                      {h.type === 'Owner' && h.purpose && (
+                        <span className="tool-holder-meta-item">{h.purpose}</span>
+                      )}
+                      {h.returnDate && (
+                        <span className="tool-holder-meta-item">
+                          <Calendar size={12} /> Due: {formatShortDate(h.returnDate)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <span className={`status-badge ${h.type === 'Owner' ? 'status-confirmed' : 'status-active'}`}>
+                  {h.type === 'Owner' ? 'Owner Use' : (h.status || 'Rented')}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="tool-empty-box is-success">
+            <CheckCircle size={16} />
+            <span>All units are currently stored in the warehouse with no active checkouts.</span>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Two Columns: Maintenance & Leasing */}
+      <div className="tool-profile-two-col">
+        <div className="tool-profile-card">
+          <div className="tool-profile-card-head">
+            <div className="tool-profile-card-title">
+              <ShieldCheck size={15} />
+              <span>Maintenance &amp; Service</span>
+            </div>
+          </div>
+          <div className="tool-kv-list">
+            <div className="tool-kv-row">
+              <span>Warranty Expiration</span>
+              <strong className={!tool.warrantyExpirationDate ? 'is-muted' : ''}>
+                {formatShortDate(tool.warrantyExpirationDate)}
+              </strong>
+            </div>
+            <div className="tool-kv-row">
+              <span>Next Service Date</span>
+              <strong className={!tool.nextServiceDate ? 'is-muted' : ''}>
+                {formatShortDate(tool.nextServiceDate)}
+              </strong>
+            </div>
+            <div className="tool-kv-row">
+              <span>Last Service Date</span>
+              <strong className={!tool.lastServiceDate ? 'is-muted' : ''}>
+                {formatShortDate(tool.lastServiceDate)}
+              </strong>
+            </div>
+            {tool.warrantyEmiNumber && (
+              <div className="tool-kv-row">
+                <span>Warranty Ref</span>
+                <strong>{tool.warrantyEmiNumber}</strong>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="tool-profile-card">
+          <div className="tool-profile-card-head">
+            <div className="tool-profile-card-title">
+              <CreditCard size={15} />
+              <span>Leasing &amp; Finance</span>
+            </div>
+            <span className={`tool-profile-head-pill ${tool.hasLeasing ? 'is-active' : 'is-idle'}`}>
+              {tool.hasLeasing ? 'Active Lease' : 'Owned'}
+            </span>
+          </div>
+          {tool.hasLeasing ? (
+            <div className="tool-kv-list">
+              <div className="tool-kv-row">
+                <span>Leasing Company</span>
+                <strong>{tool.leasingCompany || '—'}</strong>
+              </div>
+              <div className="tool-kv-row">
+                <span>Monthly Premium</span>
+                <strong>LKR {Number(tool.monthlyPremium || 0).toLocaleString()}</strong>
+              </div>
+              <div className="tool-kv-row">
+                <span>Payment Due Day</span>
+                <strong>{tool.leaseDueDate ? `Day ${tool.leaseDueDate} of month` : '—'}</strong>
+              </div>
+              <div className="tool-kv-row">
+                <span>Final Payment Date</span>
+                <strong className={!tool.leaseFinalDate ? 'is-muted' : ''}>
+                  {formatShortDate(tool.leaseFinalDate)}
+                </strong>
+              </div>
+            </div>
+          ) : (
+            <div className="tool-empty-box">
+              <CheckCircle size={15} />
+              <span>Owned outright — no active lease or monthly finance attached.</span>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const RecordDetails = ({ data: initialData, type, onDataChange }) => {
   const [data, setData] = useState(initialData);
   const [history, setHistory] = useState([]);
@@ -568,13 +777,10 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
     if (val === false) return 'No / Inactive';
     if (val === 0) return '0';
     if (val === null || val === undefined || val === '') return '—';
-    if (val instanceof Date) return val.toLocaleDateString();
+    if (val instanceof Date) return formatDateDMY(val);
     if (typeof val === 'string') {
       if (val.match(/^\d{4}-\d{2}-\d{2}/)) {
-        const d = new Date(val);
-        if (!isNaN(d.getTime())) {
-          return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-        }
+        return formatDateDMY(val, val);
       }
     }
     return val;
@@ -928,8 +1134,8 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
     },
     {
       title: 'Identity Verification', fields: [
-        { label: 'ID Front Side', key: 'customerIdFront', isImage: true },
-        { label: 'ID Back Side', key: 'customerIdBack', isImage: true }
+        { label: 'ID Front Side', key: 'customerIdFront', isImage: true, sideBySide: true },
+        { label: 'ID Back Side', key: 'customerIdBack', isImage: true, sideBySide: true }
       ]
     },
     {
@@ -937,95 +1143,6 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
         { label: 'Total Rentals', key: 'totalHires' },
         { label: 'Outstanding Balance', key: 'outstanding' },
         { label: 'Status', key: 'status' }
-      ]
-    }
-  ];
-
-  const toolHolders = Array.isArray(data?.activeHolders) ? data.activeHolders : [];
-
-  const toolFields = [
-    {
-      title: 'Tool Information', fields: [
-        { label: 'Tool ID / Serial', key: 'number' },
-        { label: 'Category', key: 'category' },
-        { label: 'Model / Brand', key: 'model' },
-        { label: 'Power Source', key: 'powerSource' },
-        { label: 'Quantity', key: 'stock' },
-        { label: 'Daily Rate', key: 'dailyRate' },
-      ]
-    },
-    {
-      title: 'Currently With / Taken By', fields: [
-        {
-          label: toolHolders.length > 0 ? `Active Holders (${toolHolders.length})` : 'Current Location',
-          key: 'activeHolders',
-          fullWidth: true,
-          value: toolHolders.length > 0 ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
-              {toolHolders.map((h, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: '8px',
-                    padding: '10px 12px',
-                    borderRadius: '10px',
-                    border: '1px solid var(--border)',
-                    background: 'var(--bg-main)'
-                  }}
-                >
-                  <div>
-                    <strong style={{ color: 'var(--text-main)' }}>
-                      {h.type === 'Owner' ? '🏢 ' : '👤 '}{h.name}
-                    </strong>
-                    <span style={{ marginLeft: '8px', fontSize: '0.78rem', color: 'var(--text-dim)', fontWeight: 600 }}>
-                      Qty: {h.qty}
-                      {h.type === 'Customer' && h.phone ? ` · ${h.phone}` : ''}
-                      {h.type === 'Customer' && h.invoiceNo ? ` · ${h.invoiceNo}` : ''}
-                      {h.type === 'Owner' && h.purpose ? ` · ${h.purpose}` : ''}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    {h.returnDate && (
-                      <span style={{ fontSize: '0.74rem', color: 'var(--text-dim)', fontWeight: 600 }}>
-                        Due: {new Date(h.returnDate).toLocaleDateString()}
-                      </span>
-                    )}
-                    <span className={`status-badge ${h.type === 'Owner' ? 'status-confirmed' : 'status-active'}`}>
-                      {h.type === 'Owner' ? 'Owner Use' : (h.status || 'Rented')}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <span style={{ color: 'var(--success)', fontWeight: 700 }}>In Warehouse (No active checkouts)</span>
-          )
-        }
-      ]
-    },
-    {
-      title: 'Leasing & Finance', fields: [
-        { label: 'Leasing Status', key: 'hasLeasing' },
-        { label: 'Leasing Company', key: 'leasingCompany' },
-        { label: 'Monthly Premium', key: 'monthlyPremium' },
-        { label: 'Payment Due Day', key: 'leaseDueDate' },
-        { label: 'Final Payment Date', key: 'leaseFinalDate' }
-      ]
-    },
-    {
-      title: 'Maintenance & Service', fields: [
-        { label: 'Warranty Expiration', key: 'warrantyExpirationDate' },
-        { label: 'Next Service Date', key: 'nextServiceDate' },
-        { label: 'Last Service Date', key: 'lastServiceDate' }
-      ]
-    },
-    {
-      title: 'Status', fields: [
-        { label: 'Current Status', key: 'status' }
       ]
     }
   ];
@@ -1060,9 +1177,36 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
       title: 'Customer Information', fields: [
         { label: 'Customer Name', key: 'clientName' },
         { label: 'Phone', key: 'clientPhone' },
-        { label: 'NIC / Passport', key: 'clientNic' },
-        { label: 'ID Front Side', key: 'customerIdFront', isImage: true },
-        { label: 'ID Back Side', key: 'customerIdBack', isImage: true }
+        { label: 'NIC / Passport', key: 'clientNic', fullWidth: true },
+        {
+          label: 'Identity Verification',
+          key: 'customerIdPair',
+          fullWidth: true,
+          value: (
+            <div className="detail-id-pair">
+              <div className="detail-id-pair-item">
+                <span className="detail-id-sublabel">ID Front Side</span>
+                {data.customerIdFront ? (
+                  <div className="detail-id-preview" onClick={() => window.open(data.customerIdFront, '_blank')} title="Click to view full size">
+                    <img src={data.customerIdFront} alt="ID Front Side" />
+                  </div>
+                ) : (
+                  <span className="detail-id-empty">Not uploaded</span>
+                )}
+              </div>
+              <div className="detail-id-pair-item">
+                <span className="detail-id-sublabel">ID Back Side</span>
+                {data.customerIdBack ? (
+                  <div className="detail-id-preview" onClick={() => window.open(data.customerIdBack, '_blank')} title="Click to view full size">
+                    <img src={data.customerIdBack} alt="ID Back Side" />
+                  </div>
+                ) : (
+                  <span className="detail-id-empty">Not uploaded</span>
+                )}
+              </div>
+            </div>
+          )
+        }
       ]
     },
     {
@@ -1138,7 +1282,7 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--accent)' }}></span>
                     <strong style={{ color: 'var(--text-muted)' }}>Expected Return:</strong> 
-                    <span style={{ fontWeight: 800, color: 'var(--text-main)' }}>{expRet.toLocaleDateString()}</span>
+                    <span style={{ fontWeight: 800, color: 'var(--text-main)' }}>{formatDateDMY(expRet)}</span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     {it.overdueDays > 0 && <div style={{ color: 'var(--danger)', fontWeight: 800, background: '#fee2e2', padding: '4px 10px', borderRadius: '6px', fontSize: '0.75rem' }}>+ LKR {(it.totalOverdueCharge || 0).toLocaleString()} Late Fee</div>}
@@ -1234,7 +1378,7 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--accent)' }}></span>
                   <strong style={{ color: 'var(--text-muted)' }}>Expected Return:</strong> 
-                  <span style={{ fontWeight: 800, color: 'var(--text-main)' }}>{expRet.toLocaleDateString()}</span>
+                  <span style={{ fontWeight: 800, color: 'var(--text-main)' }}>{formatDateDMY(expRet)}</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                   {a.overdueDays > 0 && <div style={{ color: 'var(--danger)', fontWeight: 800, background: '#fee2e2', padding: '4px 10px', borderRadius: '6px', fontSize: '0.75rem' }}>+ LKR {(a.totalOverdueCharge || 0).toLocaleString()} Late Fee</div>}
@@ -1312,14 +1456,14 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
         { label: 'Total Overdue Charges', key: 'totalOverdueCharges' },
         { label: 'Total Amount', key: 'totalAmount' },
         { label: 'Amount Paid', key: 'advancePayment' },
-        { label: 'Balance Due', key: 'balanceAmount' }
+        { label: 'Balance Due', key: 'balanceAmount', fullWidth: true }
       ]
     },
     {
       title: 'Additional Info', fields: [
         { label: 'Rental Type', key: 'bookingType' },
-        { label: 'Notes', key: 'notes' },
-        { label: 'Status', key: 'status' }
+        { label: 'Status', key: 'status' },
+        { label: 'Notes', key: 'notes', fullWidth: true }
       ]
     }
   ];
@@ -1333,7 +1477,6 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
     'salary': salaryFields,
     'employee': employeeFields,
     'client': clientFields,
-    'tool': toolFields,
     'extraIncome': extraIncomeFields,
     'expense': expenseFields
   };
@@ -1342,6 +1485,10 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
 
   if (type === 'quotation') {
     return <QuotationDocumentView data={data} />;
+  }
+
+  if (type === 'tool') {
+    return <ToolProfileView data={data} />;
   }
 
   return (
@@ -1414,40 +1561,42 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
 
       {/* Client Rental History */}
       {type === 'client' && (
-        <div className="detail-section" style={{ marginTop: '20px' }}>
+        <div className="detail-section">
           <h4 className="detail-section-title">Rental History</h4>
-          {loadingHistory ? (
-            <p>Loading history...</p>
-          ) : history.length > 0 ? (
-            <div style={{ overflowX: 'auto', marginTop: '10px' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
-                <thead>
-                  <tr style={{ textAlign: 'left', borderBottom: '2px solid var(--border)', color: 'var(--text-muted)' }}>
-                    <th style={{ padding: '8px' }}>Date</th>
-                    <th style={{ padding: '8px' }}>Tool</th>
-                    <th style={{ padding: '8px' }}>Total</th>
-                    <th style={{ padding: '8px' }}>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {history.map((h, idx) => (
-                    <tr key={idx} style={{ borderBottom: '1px solid var(--border)' }}>
-                      <td style={{ padding: '8px' }}>{new Date(h.pickupDate).toLocaleDateString()}</td>
-                      <td style={{ padding: '8px' }}>{h.tool?.number || 'Tool'}</td>
-                      <td style={{ padding: '8px' }}>LKR {(h.totalAmount || 0).toLocaleString()}</td>
-                      <td style={{ padding: '8px' }}>
-                        <span className={`status-badge status-${h.status?.toLowerCase() || 'confirmed'}`} style={{ fontSize: '0.7rem' }}>
-                          {h.status || 'Confirmed'}
-                        </span>
-                      </td>
+          <div style={{ padding: '14px 20px' }}>
+            {loadingHistory ? (
+              <p style={{ margin: 0 }}>Loading history...</p>
+            ) : history.length > 0 ? (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+                  <thead>
+                    <tr style={{ textAlign: 'left', borderBottom: '2px solid var(--border)', color: 'var(--text-muted)' }}>
+                      <th style={{ padding: '8px' }}>Date</th>
+                      <th style={{ padding: '8px' }}>Tool</th>
+                      <th style={{ padding: '8px' }}>Total</th>
+                      <th style={{ padding: '8px' }}>Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>No rental history found for this client.</p>
-          )}
+                  </thead>
+                  <tbody>
+                    {history.map((h, idx) => (
+                      <tr key={idx} style={{ borderBottom: '1px solid var(--border)' }}>
+                        <td style={{ padding: '8px' }}>{formatDateDMY(h.pickupDate)}</td>
+                        <td style={{ padding: '8px' }}>{h.tool?.number || 'Tool'}</td>
+                        <td style={{ padding: '8px' }}>LKR {(h.totalAmount || 0).toLocaleString()}</td>
+                        <td style={{ padding: '8px' }}>
+                          <span className={`status-badge status-${h.status?.toLowerCase() || 'confirmed'}`} style={{ fontSize: '0.7rem' }}>
+                            {h.status || 'Confirmed'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.9rem' }}>No rental history found for this client.</p>
+            )}
+          </div>
         </div>
       )}
 
@@ -1457,9 +1606,9 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
         if (type !== 'salary' || shiftsList.length === 0) return null;
         const totalEarnings = shiftsList.reduce((sum, s) => sum + (Number(s?.amount) || 0), 0);
         return (
-          <div className="detail-section" style={{ marginTop: '20px' }}>
+          <div className="detail-section">
             <h4 className="detail-section-title">Staff Shift Breakdown</h4>
-            <div style={{ overflowX: 'auto', marginTop: '10px' }}>
+            <div style={{ padding: '14px 20px', overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
                 <thead>
                   <tr style={{ textAlign: 'left', borderBottom: '2px solid var(--border)', color: 'var(--text-muted)' }}>
@@ -1473,7 +1622,7 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
                     if (!s) return null;
                     return (
                       <tr key={idx} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                        <td style={{ padding: '8px' }}>{s.date ? new Date(s.date).toLocaleDateString() : '—'}</td>
+                        <td style={{ padding: '8px' }}>{formatDateDMY(s.date)}</td>
                         <td style={{ padding: '8px' }}>
                           <span style={{
                             padding: '2px 8px',
@@ -1501,15 +1650,20 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
           </div>
         );
       })()}
+
       {/* Audit Trail */}
-      <div className="detail-section" style={{ marginTop: '20px', paddingTop: '20px', borderTop: '1px dashed var(--border)' }}>
-        <h4 className="detail-section-title" style={{ fontSize: '0.75rem', opacity: 0.7 }}>Audit Trail</h4>
-        <div style={{ display: 'flex', gap: '20px', fontSize: '0.75rem', color: 'var(--text-dim)' }}>
-          <div>
-            <strong>Last Updated By:</strong> {data.updatedByName || data.operatorName || 'System'}
+      <div className="detail-section">
+        <h4 className="detail-section-title">Audit Trail</h4>
+        <div className="detail-grid">
+          <div className="detail-field">
+            <label>Last Updated By</label>
+            <div className="detail-value">{data.updatedByName || data.operatorName || 'System'}</div>
           </div>
-          <div>
-            <strong>Updated At:</strong> {data.updatedAt ? new Date(data.updatedAt).toLocaleString() : data.createdAt ? new Date(data.createdAt).toLocaleString() : '—'}
+          <div className="detail-field">
+            <label>Updated At</label>
+            <div className="detail-value">
+              {formatDateTimeDMY(data.updatedAt || data.createdAt)}
+            </div>
           </div>
         </div>
       </div>
@@ -1540,8 +1694,7 @@ const RecordDetails = ({ data: initialData, type, onDataChange }) => {
             <div className="form-grid-2">
               <div className="form-group">
                 <label>Actual Return Date *</label>
-                <input
-                  type="date"
+                <DateInputDMY
                   required
                   value={returnDate}
                   onChange={(e) => handleReturnDateChange(e.target.value)}

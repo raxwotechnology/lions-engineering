@@ -4,17 +4,14 @@ import { Package, Search, RefreshCw, CheckCircle, Clock, MapPin, Hash, Tag, Bank
 import DataTable from './DataTable';
 import PeriodDateFilter from './PeriodDateFilter';
 import { matchesDateFilter, toLocalYMD } from '../utils/periodFilter';
+import { formatDateDMY } from '../utils/dateFormat';
 import { generateGenericReportPDF } from '../utils/genericReportGenerator';
 import '../styles/books.css';
 import './StockInventory.css';
 
 const toYMD = toLocalYMD;
 
-const fmtDate = (raw) => {
-  if (!raw) return '—';
-  const d = new Date(raw);
-  return isNaN(d.getTime()) ? '—' : d.toLocaleDateString();
-};
+const fmtDate = (raw) => formatDateDMY(raw);
 
 const StockInventory = () => {
   const [tools, setTools] = useState([]);

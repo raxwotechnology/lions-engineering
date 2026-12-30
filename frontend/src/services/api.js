@@ -35,7 +35,7 @@ console.log('🚀 RAXWO API Initialized at:', API_URL);
 
 const api = axios.create({
   baseURL: API_URL,
-  timeout: 30000,
+  timeout: 45000,
   headers: {
     'Content-Type': 'application/json'
   }
@@ -108,10 +108,13 @@ const wrapAPI = (endpoint, storageKey) => {
   const cleanPath = endpoint.startsWith('/') ? endpoint.substring(1) : endpoint;
   
   return {
-    get: async () => {
+    get: async (querySuffix = '') => {
+      const suffix = querySuffix ? `&${String(querySuffix).replace(/^[?&]/, '')}` : '';
       try {
-        const res = await api.get(`${cleanPath}?t=${Date.now()}`);
-        setFallback(storageKey, res.data);
+        const res = await api.get(`${cleanPath}?t=${Date.now()}${suffix}`);
+        if (!suffix) {
+          setFallback(storageKey, res.data);
+        }
         return res;
       } catch (err) {
         const isTimeout =
@@ -236,6 +239,7 @@ export const chequeAPI      = wrapAPI('cheques', 'raxwo_cheques');
 export const settingsAPI    = wrapAPI('settings', 'raxwo_settings');
 export const bookingAPI     = {
   ...wrapAPI('bookings', 'raxwo_bookings'),
+  getById: (id) => api.get(`bookings/${id}`),
   checkAvailability: (pickupDate, returnDate, toolId) => 
     api.get(`bookings/check-availability`, { params: { pickupDate, returnDate, toolId } }),
   getAvailableTools: (pickupDate, returnDate) => 

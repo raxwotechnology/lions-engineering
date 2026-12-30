@@ -10,6 +10,8 @@ import { matchesDateFilter } from '../utils/periodFilter';
 import '../styles/forms.css';
 import '../styles/books.css';
 import { confirmDialog, toast } from '../utils/feedback';
+import { formatDateDMY } from '../utils/dateFormat';
+import DateInputDMY from './DateInputDMY';
 
 const DEFAULT_EXPENSE_CATEGORIES = [
   'Repair & Maintenance',
@@ -69,7 +71,7 @@ const ExpenseForm = ({ onSubmit, onCancel, initialData, tools = [], categories =
           <div className="form-grid-2">
             <div className="form-group">
               <label>Date *</label>
-              <input type="date" required value={formData.date} onChange={e => setFormData({...formData, date: e.target.value})} />
+              <DateInputDMY required value={formData.date} onChange={e => setFormData({...formData, date: e.target.value})} />
             </div>
             <div className="form-group">
               <label>Amount (LKR) *</label>
@@ -178,7 +180,7 @@ const Expenses = () => {
       const formatted = raw.map(r => ({
         ...r,
         rawData: r,
-        date_disp: r.date ? new Date(r.date).toLocaleDateString() : '—',
+        date_disp: formatDateDMY(r.date),
         amount_disp: (
           <span style={{ fontWeight: '600', color: '#EF4444' }}>
             {parseFloat(r.amount || 0).toLocaleString()}
@@ -279,6 +281,13 @@ const Expenses = () => {
 
   return (
     <div className="book-container">
+      {/* ── Header ── */}
+      <div className="book-header" style={{ marginBottom: '10px' }}>
+        <div className="header-title">
+          <h2>Other Expenses</h2>
+        </div>
+        <p className="header-subtitle">Expense Tracking &amp; Operations</p>
+      </div>
       <div className="book-summary">
         <div className="summary-item">
           <label>EXPENSE RECORDS</label>

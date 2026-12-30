@@ -5,6 +5,8 @@ import Modal from './Modal';
 import { PlusCircle, CheckCircle, XCircle, Clock, Search, Filter } from 'lucide-react';
 import '../styles/books.css';
 import { toast } from '../utils/feedback';
+import { formatDateDMY } from '../utils/dateFormat';
+import DateInputDMY from './DateInputDMY';
 
 const Cheques = () => {
   const [records, setRecords] = useState([]);
@@ -54,7 +56,7 @@ const Cheques = () => {
   const columns = ['DATE', 'CHEQUE #', 'CLIENT', 'BANK', 'AMOUNT', 'TYPE', 'STATUS', 'ACTIONS'];
   const tableData = records.map(r => ({
     ...r,
-    date: new Date(r.dueDate).toLocaleDateString(),
+    date: formatDateDMY(r.dueDate),
     amount_disp: <strong>LKR {(r.amount || 0).toLocaleString()}</strong>,
     type_disp: <span className={`status-badge ${r.type === 'Incoming' ? 'status-active' : 'status-pending'}`}>{r.type}</span>,
     status_disp: (
@@ -135,7 +137,7 @@ const Cheques = () => {
               </div>
               <div className="form-group">
                 <label>Due Date</label>
-                <input type="date" value={formData.dueDate} onChange={e => setFormData({...formData, dueDate: e.target.value})} required />
+                <DateInputDMY value={formData.dueDate} onChange={e => setFormData({...formData, dueDate: e.target.value})} required />
               </div>
             </div>
             <div className="form-group">

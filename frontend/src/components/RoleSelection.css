@@ -18,7 +18,7 @@
 .gateway-content { position:relative; z-index:2; width:100%; max-width:1100px; text-align:center; animation:fadeIn 0.8s ease; }
 .gateway-header { margin-bottom:52px; }
 .gateway-tool-brand { position:relative; width:80px; height:80px; margin:0 auto 24px; }
-.gateway-tool-photo { width:80px; height:80px; border-radius:18px; object-fit:cover; border:1px solid var(--border); box-shadow:var(--shadow-md); }
+.gateway-tool-photo { width:80px; height:80px; border-radius:18px; object-fit:contain; background:#ffffff; padding:6px; box-sizing:border-box; border:1px solid var(--border); box-shadow:var(--shadow-md); }
 .gateway-tool-icon { position:absolute; right:-6px; bottom:-6px; width:36px; height:36px; border-radius:10px; background:var(--accent-gradient); color:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 4px 12px var(--accent-glow); }
 .gateway-header h1 { font-size:3rem; font-weight:900; color:var(--text-main); letter-spacing:-0.03em; margin-bottom:10px; }
 .gateway-header h1 span { background:var(--accent-gradient); -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text; }

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { Menu, X, Sun, Moon, Bell, AlertTriangle, Phone, ArrowRight } from 'lucide-react';
+import { Menu, X, Sun, Moon, Bell, Phone, ArrowRight } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import Dashboard from './components/Dashboard';
 import BookingBook from './components/BookingBook';
@@ -17,6 +17,7 @@ import Expenses from './components/Expenses';
 import Accounts from './components/Accounts';
 import Cheques from './components/Cheques';
 import api, { settingsAPI, bookingAPI } from './services/api';
+import { formatDateDMY } from './utils/dateFormat';
 import Modal from './components/Modal';
 import { getOverdueBookings } from './utils/overdueAlerts';
 import {
@@ -78,7 +79,6 @@ const App = () => {
   );
   const [allBookings, setAllBookings] = useState([]);
   const [overdueModalOpen, setOverdueModalOpen] = useState(false);
-  const [overdueBannerDismissed, setOverdueBannerDismissed] = useState(false);
   const [invoiceNavContext, setInvoiceNavContext] = useState(null);
 
   const openInvoicesPage = useCallback((ctx = {}) => {
@@ -370,53 +370,6 @@ const App = () => {
         </header>
 
         <div className="content-area">
-          {overdueBookings.length > 0 && !overdueBannerDismissed && (
-            <div className="global-overdue-banner" role="alert">
-              <div className="global-overdue-left">
-                <AlertTriangle size={18} />
-                <div>
-                  <strong>
-                    Overdue Tool Return Alert ({overdueBookings.length})
-                  </strong>
-                  <span>
-                    {' — '}
-                    {overdueBookings
-                      .slice(0, 3)
-                      .map((b) => `${b.clientName || 'Customer'} (${b.overdueItemsSummary} · ${b.overdueDays}d late)`)
-                      .join(', ')}
-                    {overdueBookings.length > 3 ? ` +${overdueBookings.length - 3} more` : ''}
-                  </span>
-                </div>
-              </div>
-              <div className="global-overdue-actions">
-                <button
-                  type="button"
-                  className="global-overdue-view-btn"
-                  onClick={() => {
-                    if (hasTabPermission(userRole, userPermissions, 'invoices')) {
-                      const first = overdueBookings[0];
-                      openInvoicesPage({
-                        tab: 'Invoices',
-                        search: overdueBookings.length === 1 ? (first?.invoiceNo || first?.clientName || '') : ''
-                      });
-                    } else {
-                      setOverdueModalOpen(true);
-                    }
-                  }}
-                >
-                  Go to Invoices
-                </button>
-                <button
-                  type="button"
-                  className="global-overdue-close-btn"
-                  onClick={() => setOverdueBannerDismissed(true)}
-                  aria-label="Dismiss overdue banner"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-            </div>
-          )}
           {renderContent()}
         </div>
 
@@ -448,7 +401,7 @@ const App = () => {
                   <div className="overdue-modal-meta">
                     <span>Tools: <strong>{b.overdueItemsSummary}</strong></span>
                     {b.earliestReturnDate && (
-                      <span> · Due: {b.earliestReturnDate.toLocaleDateString()}</span>
+                      <span> · Due: {formatDateDMY(b.earliestReturnDate)}</span>
                     )}
                     {b.invoiceNo && <span> · {b.invoiceNo}</span>}
                   </div>

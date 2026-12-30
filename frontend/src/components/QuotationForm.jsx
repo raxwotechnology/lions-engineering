@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import api, { clientAPI, toolAPI } from '../services/api';
 import Autocomplete from './Autocomplete';
+import DateInputDMY from './DateInputDMY';
 import { Plus, Trash2 } from 'lucide-react';
 import '../styles/forms.css';
 
@@ -355,8 +356,7 @@ const QuotationForm = ({ onSubmit, onCancel, initialData }) => {
             </div>
             <div className="form-group">
               <label>Quotation Date *</label>
-              <input
-                type="date"
+              <DateInputDMY
                 name="date"
                 value={formData.date}
                 onChange={handleChange}

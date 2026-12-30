@@ -10,6 +10,8 @@ import { matchesDateFilter } from '../utils/periodFilter';
 import '../styles/forms.css';
 import '../styles/books.css';
 import { confirmDialog, toast } from '../utils/feedback';
+import { formatDateDMY } from '../utils/dateFormat';
+import DateInputDMY from './DateInputDMY';
 
 const ExtraIncomeForm = ({ onSubmit, onCancel, initialData, categories = [] }) => {
   const [formData, setFormData] = React.useState(initialData || { date: new Date().toISOString().split('T')[0], description: '', amount: '', category: '', note: '', paymentMethod: 'Cash', accountId: '' });
@@ -38,7 +40,7 @@ const ExtraIncomeForm = ({ onSubmit, onCancel, initialData, categories = [] }) =
           <div className="form-grid-2">
             <div className="form-group">
               <label>Date *</label>
-              <input type="date" required value={formData.date} onChange={e => setFormData({...formData, date: e.target.value})} />
+              <DateInputDMY required value={formData.date} onChange={e => setFormData({...formData, date: e.target.value})} />
             </div>
             <div className="form-group">
               <label>Amount (LKR) *</label>
@@ -130,7 +132,7 @@ const ExtraIncome = () => {
       const formatted = raw.map(r => ({
         ...r,
         rawData: r,
-        date_disp: r.date ? new Date(r.date).toLocaleDateString() : '—',
+        date_disp: formatDateDMY(r.date),
         amount_disp: (
           <span style={{ fontWeight: '600', color: '#059669' }}>
             {parseFloat(r.amount || 0).toLocaleString()}
@@ -226,6 +228,13 @@ const ExtraIncome = () => {
 
   return (
     <div className="book-container">
+      {/* ── Header ── */}
+      <div className="book-header" style={{ marginBottom: '10px' }}>
+        <div className="header-title">
+          <h2>Extra Income</h2>
+        </div>
+        <p className="header-subtitle">Operational &amp; Other Revenue</p>
+      </div>
       <div className="book-summary">
         <div className="summary-item">
           <label>EXTRA INCOME RECORDS</label>

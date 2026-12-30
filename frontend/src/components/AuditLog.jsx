@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { History, User, Calendar, Clock, ArrowRight, Filter, Search, Tag, Download, RefreshCw, Activity, ShieldCheck, Database, FileText, Zap } from 'lucide-react';
 import { hireAPI, bookingAPI, invoiceAPI, extraIncomeAPI, expenseAPI } from '../services/api';
 import { generateGenericReportPDF } from '../utils/genericReportGenerator';
+import { formatDateDMY } from '../utils/dateFormat';
 import DataTable from './DataTable';
 import Modal from './Modal';
 import RecordDetails from './RecordDetails';
@@ -53,14 +54,14 @@ const AuditLog = () => {
         'USER': l.updatedByName || l.operatorName || 'System',
         'RECORD TYPE': l._type || 'Audit',
         'REFERENCE': l._ref || '—',
-        'DATE': new Date(l.updatedAt || l.createdAt).toLocaleDateString(),
+        'DATE': formatDateDMY(l.updatedAt || l.createdAt),
         'TIME': new Date(l.updatedAt || l.createdAt).toLocaleTimeString(),
         user: l.updatedByName || l.operatorName || 'System',
         recordType: l._type || 'Audit',
         recordtype: l._type || 'Audit',
         _type: l._type || 'Audit',
         reference: l._ref,
-        date: new Date(l.updatedAt || l.createdAt).toLocaleDateString(),
+        date: formatDateDMY(l.updatedAt || l.createdAt),
         time: new Date(l.updatedAt || l.createdAt).toLocaleTimeString()
     })));
   };
@@ -98,7 +99,7 @@ const AuditLog = () => {
       ),
       TIMESTAMP: (
         <div className="audit-time-cell">
-          <p className="audit-date"><Calendar size={12} /> {new Date(log.updatedAt || log.createdAt).toLocaleDateString()}</p>
+          <p className="audit-date"><Calendar size={12} /> {formatDateDMY(log.updatedAt || log.createdAt)}</p>
           <p className="audit-time"><Clock size={12} /> {new Date(log.updatedAt || log.createdAt).toLocaleTimeString()}</p>
         </div>
       ),

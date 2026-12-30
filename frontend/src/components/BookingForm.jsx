@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { toolAPI, bookingAPI, employeeAPI, clientAPI, accessoryAPI, accountAPI } from '../services/api';
 import { Calendar, Package, MapPin, Hash, Info, User, Phone, Wallet, ShieldCheck, RefreshCw, TrendingUp, Plus, Trash2, FileText, Layers, Fuel, Users } from 'lucide-react';
 import Autocomplete from './Autocomplete';
+import DateInputDMY from './DateInputDMY';
 import '../styles/forms.css';
 import { calculateBookingCosts, distributeLumpSumPayment, calculate24HourRentalDays } from '../utils/bookingCalculations';
 import { toast } from '../utils/feedback';
@@ -947,8 +948,7 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
                     : 'Pickup Date & Time *'}
                 </label>
                 <div style={{ display: 'flex', gap: '6px' }}>
-                  <input
-                    type="date"
+                  <DateInputDMY
                     required
                     style={{ flex: 1.4 }}
                     value={formData.pickupDate || ''}
@@ -967,8 +967,7 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
               <div className="form-group">
                 <label>Return Date & Time *</label>
                 <div style={{ display: 'flex', gap: '6px' }}>
-                  <input
-                    type="date"
+                  <DateInputDMY
                     required
                     style={{ flex: 1.4 }}
                     value={formData.returnDate || ''}
@@ -2215,8 +2214,7 @@ const BookingForm = ({ onSubmit, onCancel, initialData }) => {
                 </div>
                 <div className="form-group">
                   <label>Actual Return Date</label>
-                  <input
-                    type="date"
+                  <DateInputDMY
                     value={formData.actualReturnDate || ''}
                     onChange={(e) => setFormData({ ...formData, actualReturnDate: e.target.value })}
                   />

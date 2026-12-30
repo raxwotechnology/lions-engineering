@@ -5,6 +5,7 @@ import HireForm from './HireForm';
 import RecordDetails from './RecordDetails';
 import { hireAPI, toolAPI } from '../services/api';
 import { generateGenericReportPDF } from '../utils/genericReportGenerator';
+import { formatDateDMY } from '../utils/dateFormat';
 import { Download, Search, PlusCircle, RefreshCw, Package } from 'lucide-react';
 import '../styles/forms.css';
 import '../styles/books.css';
@@ -51,7 +52,7 @@ const HireBook = () => {
       const formatted = rawData.map(item => ({
         ...item,
         rawData:    item,
-        'DATE':     new Date(item.date).toLocaleDateString(),
+        'DATE':     formatDateDMY(item.date),
         'BILL#':    item.billNumber || '—',
         'CUSTOMER': item.client || '—',
         'TOOL':     item.toolId || '—',

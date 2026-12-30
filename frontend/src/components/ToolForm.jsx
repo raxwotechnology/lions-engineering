@@ -3,6 +3,7 @@ import { toolAPI } from '../services/api';
 import { Wrench, Hash, Zap, Calendar, Shield, CreditCard, Package, Settings, Tag, Info, Search, Truck, BatteryCharging } from 'lucide-react';
 import '../styles/forms.css';
 import { toast } from '../utils/feedback';
+import DateInputDMY from './DateInputDMY';
 
 const ToolForm = ({ onSubmit, onCancel, initialData }) => {
   const STANDARD_CATEGORIES = ['General', 'Kitchen', 'Electric', 'Construction', 'Garden', 'Cleaning'];
@@ -50,22 +51,29 @@ const ToolForm = ({ onSubmit, onCancel, initialData }) => {
         lastServiceDate: initialData.lastServiceDate ? new Date(initialData.lastServiceDate).toISOString().split('T')[0] : '',
         leaseFinalDate: initialData.leaseFinalDate ? new Date(initialData.leaseFinalDate).toISOString().split('T')[0] : ''
       });
-      return;
+    } else {
+      setSelectedCategory('General');
+      setCustomCategory('');
+      setFormData({
+        number: '',
+        model: '',
+        category: 'General',
+        powerSource: '',
+        dailyRate: '',
+        stock: 1,
+        warrantyExpirationDate: '',
+        nextServiceDate: '',
+        lastServiceDate: '',
+        warrantyEmiNumber: '',
+        hasWarranty: false,
+        hasLeasing: false,
+        leasingCompany: '',
+        monthlyPremium: '',
+        leaseDueDate: '',
+        leaseFinalDate: '',
+        financeEmiNumber: ''
+      });
     }
-
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await toolAPI.getNextNumber();
-        if (!cancelled && res.data?.number) {
-          setFormData((prev) => ({ ...prev, number: res.data.number }));
-        }
-      } catch (err) {
-        console.warn('Could not fetch next tool ID:', err);
-      }
-    })();
-
-    return () => { cancelled = true; };
   }, [initialData]);
 
   const handleCategoryChange = (e) => {
@@ -101,9 +109,14 @@ const ToolForm = ({ onSubmit, onCancel, initialData }) => {
         payload.category = selectedCategory;
       }
 
-      if (!initialData && !String(payload.number || '').trim()) {
-        delete payload.number;
+      const trimmedNum = String(payload.number || '').trim().toUpperCase();
+      if (!trimmedNum) {
+        toast.warning('Please enter a Tool ID / Serial.');
+        setLoading(false);
+        return;
       }
+      payload.number = trimmedNum;
+
       if (initialData) {
         await toolAPI.update(initialData._id, payload);
         toast.success('Tool updated successfully!');
@@ -114,7 +127,7 @@ const ToolForm = ({ onSubmit, onCancel, initialData }) => {
       onSubmit();
     } catch (err) {
       console.error(err);
-      toast.error('Failed to save tool. Check if Tool ID is unique.');
+      toast.error(err.response?.data?.message || 'Failed to save tool. Check if Tool ID is unique.');
     } finally {
       setLoading(false);
     }
@@ -146,17 +159,17 @@ const ToolForm = ({ onSubmit, onCancel, initialData }) => {
   const iconWrapStyle = { position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-dim)' };
 
   return (
-    <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', height: '100%', maxHeight: '85vh' }}>
+    <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column' }}>
       
-      <div style={{ padding: '20px', borderBottom: '1px solid var(--border)', background: 'linear-gradient(to right, var(--bg-card), var(--bg-main))' }}>
-        <h2 style={{ margin: 0, fontSize: '1.4rem', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '10px' }}>
+      <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', background: 'linear-gradient(to right, var(--bg-card), var(--bg-main))' }}>
+        <h2 style={{ margin: 0, fontSize: '1.3rem', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '10px' }}>
           {initialData ? <Wrench className="text-accent" /> : <Package className="text-accent" />}
           {initialData ? 'Update Inventory Record' : 'Register New Tool'}
         </h2>
-        <p style={{ margin: '5px 0 0 0', color: 'var(--text-dim)', fontSize: '0.9rem' }}>Fill in the details below to maintain your tool inventory.</p>
+        <p style={{ margin: '4px 0 0 0', color: 'var(--text-dim)', fontSize: '0.88rem' }}>Fill in the details below to maintain your tool inventory.</p>
       </div>
 
-      <div style={{ flex: 1, overflowY: 'auto', padding: '20px', background: 'var(--bg-main)' }}>
+      <div style={{ padding: '20px', background: 'var(--bg-main)' }}>
         
         {/* Core Info */}
         <div style={sectionStyle}>
@@ -169,20 +182,14 @@ const ToolForm = ({ onSubmit, onCancel, initialData }) => {
               <div style={{ position: 'relative' }}>
                 <Hash size={16} style={iconWrapStyle} />
                 <input
-                  style={{ ...inputStyle, ...(initialData ? {} : { background: 'var(--bg-side)', cursor: 'not-allowed' }) }}
+                  style={inputStyle}
                   type="text"
-                  required={Boolean(initialData)}
-                  readOnly={!initialData}
-                  placeholder="Auto-generated e.g. TL-0001"
+                  required
+                  placeholder="e.g. TL-0001"
                   value={formData.number}
                   onChange={e => setFormData({ ...formData, number: e.target.value.toUpperCase() })}
                 />
               </div>
-              {!initialData && (
-                <p style={{ margin: '6px 0 0', fontSize: '0.75rem', color: 'var(--text-dim)' }}>
-                  Tool ID is generated automatically when you save.
-                </p>
-              )}
             </div>
             <div>
               <label style={labelStyle}>Tool Model</label>
@@ -292,7 +299,7 @@ const ToolForm = ({ onSubmit, onCancel, initialData }) => {
               </div>
               <div>
                 <label style={labelStyle}>Lease Final Date</label>
-                <input style={{...inputStyle, paddingLeft: '14px'}} type="date" value={formData.leaseFinalDate} onChange={e => setFormData({ ...formData, leaseFinalDate: e.target.value })} />
+                <DateInputDMY value={formData.leaseFinalDate} onChange={e => setFormData({ ...formData, leaseFinalDate: e.target.value })} />
               </div>
               <div style={{ gridColumn: '1 / -1' }}>
                 <label style={labelStyle}>Finance / EMI Number</label>
@@ -313,15 +320,15 @@ const ToolForm = ({ onSubmit, onCancel, initialData }) => {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '15px', marginTop: '10px', padding: '15px', background: 'var(--bg-main)', borderRadius: '12px' }}>
               <div>
                 <label style={labelStyle}>Warranty Expiry Date</label>
-                <input style={{...inputStyle, paddingLeft: '14px'}} type="date" value={formData.warrantyExpirationDate} onChange={e => setFormData({ ...formData, warrantyExpirationDate: e.target.value })} />
+                <DateInputDMY value={formData.warrantyExpirationDate} onChange={e => setFormData({ ...formData, warrantyExpirationDate: e.target.value })} />
               </div>
               <div>
                 <label style={labelStyle}>Next Service Date</label>
-                <input style={{...inputStyle, paddingLeft: '14px'}} type="date" value={formData.nextServiceDate} onChange={e => setFormData({ ...formData, nextServiceDate: e.target.value })} />
+                <DateInputDMY value={formData.nextServiceDate} onChange={e => setFormData({ ...formData, nextServiceDate: e.target.value })} />
               </div>
               <div>
                 <label style={labelStyle}>Last Service Date</label>
-                <input style={{...inputStyle, paddingLeft: '14px'}} type="date" value={formData.lastServiceDate} onChange={e => setFormData({ ...formData, lastServiceDate: e.target.value })} />
+                <DateInputDMY value={formData.lastServiceDate} onChange={e => setFormData({ ...formData, lastServiceDate: e.target.value })} />
               </div>
               <div>
                 <label style={labelStyle}>Warranty File / EMI Number</label>
@@ -334,10 +341,24 @@ const ToolForm = ({ onSubmit, onCancel, initialData }) => {
       </div>
 
       {/* Footer Buttons */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '20px', borderTop: '1px solid var(--border)', background: 'var(--bg-card)' }}>
+      <div
+        style={{
+          position: 'sticky',
+          bottom: 0,
+          zIndex: 10,
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '12px',
+          flexWrap: 'wrap',
+          padding: '16px 20px',
+          borderTop: '1px solid var(--border)',
+          background: 'var(--bg-card)'
+        }}
+      >
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           <span style={{ fontSize: '0.8rem', color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '1px' }}>{initialData ? 'Modifying' : 'Registering'}</span>
-          <strong style={{ fontSize: '1.2rem', color: 'var(--text-main)' }}>{formData.number || 'New Unit'}</strong>
+          <strong style={{ fontSize: '1.1rem', color: 'var(--text-main)' }}>{formData.number || 'New Tool'}</strong>
         </div>
         <div style={{ display: 'flex', gap: '12px' }}>
           <button 

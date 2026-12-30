@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { toolAPI, employeeAPI, dieselAPI } from '../services/api';
 import { Calendar, Fuel, MessageSquare, Gauge, DollarSign, User } from 'lucide-react';
 import Autocomplete from './Autocomplete';
+import DateInputDMY from './DateInputDMY';
 import '../styles/forms.css';
 
 const ConsumablesForm = ({ onSubmit, onCancel, initialData }) => {
@@ -110,7 +111,7 @@ const ConsumablesForm = ({ onSubmit, onCancel, initialData }) => {
           <div className="form-grid">
             <div className="form-group">
               <label>Date *</label>
-              <input type="date" name="date" value={formData.date} onChange={handleChange} required />
+              <DateInputDMY name="date" value={formData.date} onChange={handleChange} required />
             </div>
             <div className="form-group">
               <label>Assigned Tool *</label>

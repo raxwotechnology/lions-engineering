@@ -3,12 +3,13 @@ import {
   TrendingUp, Wallet, ArrowDown,
   BarChart, RefreshCw, CheckCircle, Clock, Users,
   ShieldCheck, FileText, CreditCard, Bell, ChevronRight,
-  Package, Wrench, FileBarChart, Calendar, Search, ChevronDown, ChevronUp
+  Package, Wrench, FileBarChart, Calendar, Search, ChevronDown, ChevronUp, Filter
 } from 'lucide-react';
-import { bookingAPI, salaryAPI, paymentAPI, invoiceAPI, toolAPI, expenseAPI, extraIncomeAPI } from '../services/api';
+import { bookingAPI, salaryAPI, toolAPI, expenseAPI, extraIncomeAPI } from '../services/api';
 import Modal from './Modal';
 import RecordDetails from './RecordDetails';
 import { getOverdueBookings } from '../utils/overdueAlerts';
+import { formatDateDMY } from '../utils/dateFormat';
 import './Dashboard.css';
 
 const pulseStyle = `
@@ -121,6 +122,34 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const currentYear = new Date().getFullYear();
 const YEARS = Array.from({ length: 5 }, (_, i) => currentYear - i);
 
+const getColomboParts = (date) => {
+  const tz = 'Asia/Colombo';
+  const weekday = new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'long' }).format(date);
+  const day = new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: 'numeric' }).format(date);
+  const month = new Intl.DateTimeFormat('en-GB', { timeZone: tz, month: 'long' }).format(date);
+  const year = new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric' }).format(date);
+  const timeStr = new Intl.DateTimeFormat('en-GB', {
+    timeZone: tz,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false
+  }).format(date);
+  const hourNum = Number(
+    new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: 'numeric', hour12: false }).format(date)
+  );
+  const greeting =
+    hourNum < 12 ? 'Good morning' : hourNum < 17 ? 'Good afternoon' : 'Good evening';
+
+  return {
+    fullDateLine: `${weekday}, ${day} ${month} ${year}`,
+    timeStr,
+    day,
+    monthYear: `${month} ${year}`,
+    greeting
+  };
+};
+
 const Dashboard = ({ role = 'User', name = 'Guest', setActiveTab, onOpenInvoices }) => {
   const currentRole = (role || '').toLowerCase();
   const isAdmin = currentRole === 'admin' || currentRole === 'manager';
@@ -135,7 +164,7 @@ const Dashboard = ({ role = 'User', name = 'Guest', setActiveTab, onOpenInvoices
     return () => document.head.removeChild(styleTag);
   }, []);
 
-  const [data, setData] = useState({ bookings: [], salaries: [], payments: [], invoices: [], tools: [], expenses: [], extraIncome: [] });
+  const [data, setData] = useState({ bookings: [], salaries: [], tools: [], expenses: [], extraIncome: [] });
   const [insights, setInsights] = useState({ topTools: [], topCustomers: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -150,34 +179,76 @@ const Dashboard = ({ role = 'User', name = 'Guest', setActiveTab, onOpenInvoices
   const [alertsExpanded, setAlertsExpanded] = useState(false);
   const [alertFilter, setAlertFilter] = useState('all'); // 'all' | 'overdue' | 'dueSoon' | 'maintenance'
   const [alertSearch, setAlertSearch] = useState('');
+  const [showFilterBar, setShowFilterBar] = useState(false);
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const colombo = useMemo(() => getColomboParts(now), [now]);
 
   const handleOpenDetail = (item, type) => {
     setSelectedRecord(item);
     setViewType(type);
     setViewModalOpen(true);
+    // Hydrate full booking lazily (lite dashboard list omits base64 ID photos)
+    if (type === 'booking' && item?._id && !item.customerIdFront && !item.customerIdBack) {
+      bookingAPI.getById(item._id)
+        .then((res) => {
+          if (res?.data?._id === item._id) {
+            setSelectedRecord(res.data);
+          }
+        })
+        .catch(() => {});
+    }
   };
 
   const fetchAll = async (isSilent = false) => {
     if (!isSilent) setLoading(true);
     try {
-      const [b, s, p, inv, t, ex, ei, insRes] = await Promise.all([
-        bookingAPI.get(), salaryAPI.get(),
-        paymentAPI.get(), invoiceAPI.get(), toolAPI.get(),
-        expenseAPI.get(), extraIncomeAPI.get(),
+      const results = await Promise.allSettled([
+        bookingAPI.get('lite=1'),
+        salaryAPI.get(),
+        toolAPI.get(),
+        expenseAPI.get(),
+        extraIncomeAPI.get(),
         bookingAPI.getInsights()
       ]);
-      setData({
-        bookings: Array.isArray(b.data) ? b.data : [],
-        salaries: Array.isArray(s.data) ? s.data : [],
-        payments: Array.isArray(p.data) ? p.data : [],
-        invoices: Array.isArray(inv.data) ? inv.data : [],
-        tools: Array.isArray(t.data) ? t.data : [],
-        expenses: Array.isArray(ex.data) ? ex.data : [],
-        extraIncome: Array.isArray(ei.data) ? ei.data : [],
-      });
-      if (insRes.data) setInsights(insRes.data);
-      setLastFetch(new Date());
-      setError(null);
+
+      const [bRes, sRes, tRes, exRes, eiRes, insRes] = results;
+      const toArray = (settled, fallback) =>
+        settled.status === 'fulfilled' && Array.isArray(settled.value?.data)
+          ? settled.value.data
+          : fallback;
+
+      setData((prev) => ({
+        bookings: toArray(bRes, prev.bookings),
+        salaries: toArray(sRes, prev.salaries),
+        tools: toArray(tRes, prev.tools),
+        expenses: toArray(exRes, prev.expenses),
+        extraIncome: toArray(eiRes, prev.extraIncome),
+      }));
+
+      if (insRes.status === 'fulfilled' && insRes.value?.data) {
+        setInsights(insRes.value.data);
+      }
+
+      const labels = ['Bookings', 'Salaries', 'Tools', 'Expenses', 'Extra Income', 'Insights'];
+      const failures = results
+        .map((r, idx) => (r.status === 'rejected' ? { label: labels[idx], err: r.reason } : null))
+        .filter(Boolean);
+
+      if (failures.length > 0) {
+        console.error('RAXWO Dashboard: Partial fetch failed', failures);
+        const firstErr = failures[0].err;
+        const msg = firstErr?.response?.data?.message || firstErr?.message || 'Request failed';
+        setError(`Dashboard Sync Issue (${failures.map(f => f.label).join(', ')}): ${msg}`);
+      } else {
+        setLastFetch(new Date());
+        setError(null);
+      }
     } catch (err) {
       console.error('RAXWO Dashboard: Fetch failed', err);
       setError(`Dashboard Sync Issue: ${err.response?.data?.message || err.message}`);
@@ -373,37 +444,72 @@ const Dashboard = ({ role = 'User', name = 'Guest', setActiveTab, onOpenInvoices
 
   return (
     <div className="dashboard-container">
-      <div className="book-header" style={{ marginBottom: '10px' }}>
-        <div className="header-title">
-          <h2>Hello, {displayName}</h2>
+      <div className="dashboard-overview-topbar">
+        <h2 className="dashboard-overview-title">Dashboard Overview</h2>
+        <div className="dashboard-overview-actions">
+          <button
+            type="button"
+            className="utility-icon-btn dashboard-sync-btn"
+            onClick={() => fetchAll(false)}
+            title="Sync Dashboard"
+          >
+            <RefreshCw size={18} className={loading ? 'spinner' : ''} />
+          </button>
+          <button
+            type="button"
+            className={`dashboard-filter-pill-btn ${showFilterBar ? 'is-active' : ''}`}
+            onClick={() => setShowFilterBar((prev) => !prev)}
+            aria-expanded={showFilterBar}
+          >
+            <Filter size={16} />
+            <span>Filter</span>
+          </button>
         </div>
-        <p className="header-subtitle">Operations Dashboard</p>
       </div>
-      <div className="dashboard-filter-bar">
-        <div className="dashboard-filter-group">
-          <Calendar size={16} className="filter-calendar-icon" />
-          <select 
-            value={selectedMonth} 
-            onChange={e => setSelectedMonth(e.target.value)} 
-            className="dashboard-select"
-            aria-label="Filter by month"
-          >
-            <option value="All">All Months</option>
-            {MONTHS.map(m => <option key={m} value={m}>{m}</option>)}
-          </select>
-          <select 
-            value={selectedYear} 
-            onChange={e => setSelectedYear(e.target.value)} 
-            className="dashboard-select"
-            aria-label="Filter by year"
-          >
-            {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
-          </select>
-        </div>
 
-        <button className="utility-icon-btn dashboard-sync-btn" onClick={() => fetchAll(false)} title="Sync Dashboard">
-          <RefreshCw size={18} className={loading ? 'spinner' : ''} />
-        </button>
+      {showFilterBar && (
+        <div className="dashboard-filter-bar" style={{ marginBottom: 0 }}>
+          <div className="dashboard-filter-group">
+            <Calendar size={16} className="filter-calendar-icon" />
+            <select
+              value={selectedMonth}
+              onChange={e => setSelectedMonth(e.target.value)}
+              className="dashboard-select"
+              aria-label="Filter by month"
+            >
+              <option value="All">All Months</option>
+              {MONTHS.map(m => <option key={m} value={m}>{m}</option>)}
+            </select>
+            <select
+              value={selectedYear}
+              onChange={e => setSelectedYear(e.target.value)}
+              className="dashboard-select"
+              aria-label="Filter by year"
+            >
+              {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
+            </select>
+          </div>
+        </div>
+      )}
+
+      <div className="dashboard-welcome-card">
+        <div className="welcome-left">
+          <span className="welcome-date-line">{colombo.fullDateLine}</span>
+          <h3 className="welcome-greeting">{colombo.greeting}, {displayName}</h3>
+          <p className="welcome-subtitle">
+            Here is what is happening across your tool rental &amp; sales center today.
+          </p>
+        </div>
+        <div className="welcome-right">
+          <div className="welcome-info-tile">
+            <span className="welcome-tile-main">{colombo.timeStr}</span>
+            <span className="welcome-tile-sub">GMT+05:30 • Asia/Colombo</span>
+          </div>
+          <div className="welcome-info-tile welcome-date-tile">
+            <span className="welcome-tile-main">{colombo.day}</span>
+            <span className="welcome-tile-sub">{colombo.monthYear}</span>
+          </div>
+        </div>
       </div>
 
       {isAdmin && hasAnyReminders && (
@@ -611,7 +717,7 @@ const Dashboard = ({ role = 'User', name = 'Guest', setActiveTab, onOpenInvoices
                   <div className={`activity-indicator ${b.status === 'Returned' || b.status === 'Completed' ? 'green' : 'blue'}`} />
                   <div className="activity-details">
                     <p>{b.clientName} · {toolLabel || 'Rental Order'}</p>
-                    <span>{new Date(b.pickupDate).toLocaleDateString()} — {new Date(b.returnDate).toLocaleDateString()}</span>
+                    <span>{formatDateDMY(b.pickupDate)} — {formatDateDMY(b.returnDate)}</span>
                   </div>
                   <div className="activity-value">
                     {fmt(b.totalAmount)}

@@ -4,7 +4,7 @@ import autoTable from 'jspdf-autotable';
 import logoUrl from '../logo.png';
 import api from '../services/api';
 import { toast } from './feedback';
-import { formatDateYMD } from './dateFormat';
+import { formatDateDMY, formatDateYMD } from './dateFormat';
 import { buildUnicodeAutoTableSupport, drawSmartPdfText } from './pdfUnicodeHelper';
 
 const THEME = {
@@ -280,9 +280,9 @@ export const generateGenericReportPDF = async (title, columns, data, orientation
         val = extractTextFromNode(val);
         if (!val && val !== 0) val = '—';
 
-        // Auto date formatting if raw ISO date string — Year/Month/Day (YYYY/MM/DD)
-        if (col.includes('DATE') && val !== '—' && !isNaN(Date.parse(val)) && !String(val).includes('/')) {
-          try { val = formatDateYMD(val, val); } catch (_e) { /* ignore parse error */ }
+        // Auto date formatting — Day/Month/Year (DD/MM/YYYY)
+        if (col.includes('DATE') && val !== '—' && !isNaN(Date.parse(val)) && !/^\d{2}\/\d{2}\/\d{4}$/.test(String(val))) {
+          try { val = formatDateDMY(val, val); } catch (_e) { /* ignore parse error */ }
         }
 
         // Auto currency formatting if purely numeric
@@ -427,7 +427,7 @@ export const generateEmployeeSalarySheetPDF = async (sheets = [], filenameLabel 
       );
 
       const bodyRows = (sheet.dailyRows || []).map((r) => [
-        r.dateStr,
+        formatDateDMY(r.dateStr),
         r.status,
         String(r.workingCount),
         String(r.otHours || 0),

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import api, { clientAPI, toolAPI, accountAPI, accessoryAPI } from '../services/api';
 import Autocomplete from './Autocomplete';
+import DateInputDMY from './DateInputDMY';
 import '../styles/forms.css';
 
 /* ── Helpers ───────────────────────────────────────────────── */
@@ -177,7 +178,7 @@ const InvoiceForm = ({ onSubmit, onCancel, initialData }) => {
             </div>
             <div className="form-group">
               <label>Invoice Date *</label>
-              <input type="date" name="date" value={formData.date} onChange={handleChange} required />
+              <DateInputDMY name="date" value={formData.date} onChange={handleChange} required />
             </div>
           </div>
         </div>

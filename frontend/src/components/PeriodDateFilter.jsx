@@ -1,6 +1,6 @@
 import React from 'react';
-import { Calendar } from 'lucide-react';
 import { toLocalYMD } from '../utils/periodFilter';
+import DateInputDMY from './DateInputDMY';
 
 const PeriodDateFilter = ({ selectedDate, onDateChange }) => {
   const todayYMD = toLocalYMD(new Date());
@@ -8,16 +8,14 @@ const PeriodDateFilter = ({ selectedDate, onDateChange }) => {
   return (
     <div className="period-filter-bar period-date-only">
       <div className="period-date-group">
-        <div className="period-select-wrapper period-date-wrapper">
-          <Calendar size={16} />
-          <input
-            type="date"
-            value={selectedDate}
-            onChange={(e) => onDateChange(e.target.value)}
-            title="Filter by specific day"
-            aria-label="Daily filter"
-          />
-        </div>
+        <DateInputDMY
+          value={selectedDate}
+          onChange={(e) => onDateChange(e.target.value)}
+          className="period-date-wrapper"
+          style={{ width: '148px' }}
+          title="Filter by specific day"
+          aria-label="Daily filter"
+        />
         <button
           type="button"
           className={`period-quick-btn ${selectedDate === todayYMD ? 'active' : ''}`}

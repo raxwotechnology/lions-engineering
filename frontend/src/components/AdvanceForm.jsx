@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import DateInputDMY from './DateInputDMY';
 
 const AdvanceForm = ({ employees, onSubmit, onCancel, currentMonth }) => {
   const [formData, setFormData] = useState({
@@ -47,9 +48,8 @@ const AdvanceForm = ({ employees, onSubmit, onCancel, currentMonth }) => {
           </div>
           <div className="form-group">
             <label>Date</label>
-            <input 
-              type="date" 
-              value={formData.date} 
+            <DateInputDMY
+              value={formData.date}
               onChange={e => setFormData({...formData, date: e.target.value})}
             />
           </div>

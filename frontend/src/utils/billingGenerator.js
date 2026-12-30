@@ -665,7 +665,7 @@ const drawContactHeader = (doc, settings, pageWidth) => {
 
 const safeDate = (d) => {
     // Year/Month/Day format (YYYY/MM/DD) for all invoice & quotation PDFs
-    return formatDateYMD(d, '----/--/--');
+    return formatDateYMD(d, '--/--/----');
 };
 
 const getDynamicSettings = async () => {

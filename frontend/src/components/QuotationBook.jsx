@@ -10,6 +10,7 @@ import { generatePDFReport } from '../utils/reportGenerator';
 import '../styles/forms.css';
 import '../styles/books.css';
 import { confirmDialog, toast } from '../utils/feedback';
+import { formatDateDMY } from '../utils/dateFormat';
 
 const DEFAULT_TERMS = `1. Prices are exclusive of any taxes unless mentioned.
 2. Payment must be made as per agreed terms.
@@ -133,7 +134,7 @@ const QuotationBook = () => {
     const columns = ['QUOTE#', 'DATE', 'CUSTOMER', 'VALIDITY', 'EST. TOTAL', 'STATUS'];
     const data = filtered.map(q => [
       q.quotationNo || '—',
-      new Date(q.date).toLocaleDateString(),
+      formatDateDMY(q.date),
       q.clientName,
       `${q.validityDays} Days`,
       `Rs. ${q.estimatedTotal?.toLocaleString()}`,
@@ -207,7 +208,7 @@ const QuotationBook = () => {
           columns={['QUOTE#', 'DATE', 'CUSTOMER', 'VALIDITY', 'EST. TOTAL', 'STATUS', 'ACTION']}
           data={filtered.map(q => ({
             'QUOTE#': q.quotationNo || '—',
-            'DATE': new Date(q.date).toLocaleDateString(),
+            'DATE': formatDateDMY(q.date),
             'CUSTOMER': q.clientName || '—',
             'VALIDITY': q.validity_disp,
             'EST. TOTAL': <strong>{q.total_disp}</strong>,

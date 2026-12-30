@@ -4,6 +4,7 @@ import Modal from './Modal';
 import ConsumablesForm from './ConsumablesForm';
 import { dieselAPI, toolAPI } from '../services/api';
 import { generateGenericReportPDF } from '../utils/genericReportGenerator';
+import { formatDateDMY } from '../utils/dateFormat';
 import { Download, Search, RefreshCw, PlusCircle, Fuel, Droplets, TrendingDown, Clock, Info, CheckCircle, AlertCircle, Package, FileText, Trash2 } from 'lucide-react';
 import '../styles/forms.css';
 import '../styles/books.css';
@@ -73,7 +74,7 @@ const ConsumablesBook = () => {
       const formatted = rawData.map(item => ({
         ...item,
         rawData: item,
-        date: new Date(item.date).toLocaleDateString(),
+        date: formatDateDMY(item.date),
         tool_disp: <strong style={{ color: 'var(--text-main)' }}>{item.toolId || item.vehicle || '—'}</strong>,
         fuelType_disp: (
           <span className={`status-badge ${item.fuelType === 'Petrol' ? 'status-confirmed' : 'status-active'}`} style={item.fuelType === 'Petrol' ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : {}}>

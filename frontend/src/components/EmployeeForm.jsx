@@ -6,6 +6,7 @@ import {
   isAdminOrManagerRole
 } from '../utils/permissions';
 import '../styles/forms.css';
+import DateInputDMY from './DateInputDMY';
 
 const EmployeeForm = ({ onSubmit, onCancel, initialData }) => {
   const [formData, setFormData] = useState({
@@ -173,8 +174,7 @@ const EmployeeForm = ({ onSubmit, onCancel, initialData }) => {
             </div>
             <div className="form-group">
               <label>Joined Date</label>
-              <input
-                type="date"
+              <DateInputDMY
                 name="joinedDate"
                 value={formData.joinedDate}
                 onChange={handleChange}

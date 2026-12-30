@@ -3,6 +3,8 @@ import { paymentAPI, expenseAPI, salaryAPI, extraIncomeAPI, accountAPI } from '.
 import DataTable from './DataTable';
 import { ArrowLeft, Download, Filter, Calendar, TrendingUp, TrendingDown, Wallet } from 'lucide-react';
 import { generateGenericReportPDF } from '../utils/genericReportGenerator';
+import { formatDateDMY } from '../utils/dateFormat';
+import DateInputDMY from './DateInputDMY';
 
 const AccountLedger = ({ account, onBack }) => {
   const [transactions, setTransactions] = useState([]);
@@ -89,7 +91,7 @@ const AccountLedger = ({ account, onBack }) => {
 
   const columns = ['DATE', 'DESCRIPTION', 'TYPE', 'AMOUNT'];
   const tableData = filtered.map((t, idx) => ({
-    'DATE': new Date(t.date).toLocaleDateString(),
+    'DATE': formatDateDMY(t.date),
     'DESCRIPTION': t.description,
     'TYPE': <span className={`status-badge status-${t.type === 'Credit' ? 'confirmed' : 'cancelled'}`}>{t.type}</span>,
     'AMOUNT': <strong style={{ color: t.type === 'Credit' ? 'var(--success)' : 'var(--danger)' }}>
@@ -100,7 +102,7 @@ const AccountLedger = ({ account, onBack }) => {
   const handleExport = () => {
     generateGenericReportPDF(`Ledger: ${account.accountName}`, columns, filtered.map(t => ({
       ...t,
-      DATE: new Date(t.date).toLocaleDateString(),
+      DATE: formatDateDMY(t.date),
       AMOUNT: `LKR ${t.amount.toLocaleString()}`
     })));
   };
@@ -116,8 +118,8 @@ const AccountLedger = ({ account, onBack }) => {
           </div>
         </div>
         <div className="filter-actions">
-          <input type="date" value={dateRange.start} onChange={e => setDateRange({...dateRange, start: e.target.value})} className="form-input" style={{ width: 'auto' }} />
-          <input type="date" value={dateRange.end} onChange={e => setDateRange({...dateRange, end: e.target.value})} className="form-input" style={{ width: 'auto' }} />
+          <DateInputDMY value={dateRange.start} onChange={e => setDateRange({...dateRange, start: e.target.value})} style={{ width: '152px' }} />
+          <DateInputDMY value={dateRange.end} onChange={e => setDateRange({...dateRange, end: e.target.value})} style={{ width: '152px' }} />
           <button className="add-btn" onClick={handleExport}><Download size={18} /> Export</button>
         </div>
       </div>

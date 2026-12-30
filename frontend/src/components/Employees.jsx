@@ -9,6 +9,7 @@ import '../styles/forms.css';
 import '../styles/books.css';
 import RecordDetails from './RecordDetails';
 import { confirmDialog, toast } from '../utils/feedback';
+import { formatDateDMY } from '../utils/dateFormat';
 
 const Employees = () => {
   const isDev = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
@@ -27,9 +28,7 @@ const Employees = () => {
   const [roleFilter, setRoleFilter] = React.useState('All');
   const [statusFilter, setStatusFilter] = React.useState('All');
 
-  const columns = canManage
-    ? ['NAME', 'NIC', 'ROLE', 'CONTACT', 'JOINED', 'STATUS', 'ACTION']
-    : ['NAME', 'NIC', 'ROLE', 'CONTACT', 'JOINED', 'STATUS'];
+  const columns = ['NAME', 'NIC', 'ROLE', 'CONTACT', 'JOINED', 'STATUS', 'ACTION'];
 
   React.useEffect(() => {
     fetchRecords();
@@ -42,7 +41,7 @@ const Employees = () => {
       const raw = Array.isArray(response.data) ? response.data : [];
       
       const formatted = raw.map(item => {
-        const joinedDisp = item.joinedDate ? new Date(item.joinedDate).toLocaleDateString() : '—';
+        const joinedDisp = formatDateDMY(item.joinedDate);
         const statusVal = item.status || 'Active';
         return {
           ...item,
@@ -59,16 +58,28 @@ const Employees = () => {
               {statusVal}
             </span>
           ),
-          'ACTION': canManage ? (
+          'ACTION': (
             <div className="table-actions" onClick={e => e.stopPropagation()}>
-              <button className="action-icon-btn btn-details" onClick={() => handleEdit(item)} title="Edit Employee">
-                <FileText />
+              <button
+                className="action-icon-btn"
+                style={{ background: '#ecfeff', color: '#0891b2', border: '1px solid #bae6fd' }}
+                onClick={() => handleDownloadEmployeePDF(item)}
+                title="Download Employee Report"
+              >
+                <Download size={15} />
               </button>
-              <button className="action-icon-btn btn-delete" onClick={() => handleDelete(item._id)} title="Delete Employee">
-                <Trash2 />
-              </button>
+              {canManage && (
+                <>
+                  <button className="action-icon-btn btn-details" onClick={() => handleEdit(item)} title="Edit Employee">
+                    <FileText />
+                  </button>
+                  <button className="action-icon-btn btn-delete" onClick={() => handleDelete(item._id)} title="Delete Employee">
+                    <Trash2 />
+                  </button>
+                </>
+              )}
             </div>
-          ) : null
+          )
         };
       });
       setRecords(formatted);
@@ -128,19 +139,43 @@ const Employees = () => {
     }
   };
 
+  const handleDownloadEmployeePDF = (emp) => {
+    const raw = emp?.rawData || emp;
+    if (!raw) return;
+    const joinedDisp = formatDateDMY(raw.joinedDate);
+    const rows = [
+      ['Full Name', raw.name || '—'],
+      ['NIC / Passport', raw.nic || '—'],
+      ['Role / Designation', raw.role || '—'],
+      ['Contact Number', raw.contact || '—'],
+      ['Username', raw.username || '—'],
+      ['Salary Category', raw.salaryCategory || 'Monthly'],
+      ['Basic Salary', `LKR ${Number(raw.basicSalary || 0).toLocaleString()}`],
+      ['Hourly Rate', `LKR ${Number(raw.hourlyRate || 0).toLocaleString()}`],
+      ['Joined Date', joinedDisp],
+      ['Current Status', raw.status || 'Active']
+    ];
+    generatePDFReport({
+      title: `Staff Profile Report — ${raw.name || 'Employee'}`,
+      columns: ['FIELD', 'DETAILS'],
+      data: rows
+    });
+  };
+
   const handleExportPDF = () => {
-    const exportColumns = ['NAME', 'NIC', 'ROLE', 'CONTACT', 'JOINED', 'STATUS'];
+    const exportColumns = ['NAME', 'NIC', 'ROLE', 'CONTACT', 'BASIC SALARY', 'JOINED', 'STATUS'];
     const exportData = filteredRecords.map(r => [
       r.name || '—',
       r.nic || '—',
       r.role || '—',
       r.contact || '—',
+      `LKR ${Number(r.rawData?.basicSalary || r.basicSalary || 0).toLocaleString()}`,
       r.joined || '—',
       r.status_text || '—'
     ]);
     
     generatePDFReport({
-      title: 'Employee Directory',
+      title: 'Employee Directory Report',
       columns: exportColumns,
       data: exportData,
       filename: `Employees_${new Date().toISOString().split('T')[0]}.pdf`
@@ -174,6 +209,13 @@ const Employees = () => {
 
   return (
     <div className="book-container">
+      {/* ── Header ── */}
+      <div className="book-header" style={{ marginBottom: '10px' }}>
+        <div className="header-title">
+          <h2>Our Team</h2>
+          <p className="header-subtitle" style={{ margin: '4px 0 0' }}>Staff Directory &amp; Roles</p>
+        </div>
+      </div>
       <div className="book-summary">
         <div className="summary-item">
           <label>TOTAL EMPLOYEES</label>
@@ -229,8 +271,23 @@ const Employees = () => {
             <button className="utility-icon-btn" onClick={fetchRecords} title="Refresh">
               <RefreshCw size={18} className={loading ? 'spinner' : ''} />
             </button>
-            <button className="utility-icon-btn" onClick={handleExportPDF} title="Download PDF">
-              <Download size={18} />
+            <button
+              className="utility-icon-btn"
+              onClick={handleExportPDF}
+              title="Download Team Report PDF"
+              style={{
+                width: 'auto',
+                padding: '0 14px',
+                gap: '6px',
+                fontWeight: 700,
+                fontSize: '0.82rem',
+                color: 'var(--accent)',
+                borderColor: 'var(--accent-border)',
+                background: 'var(--accent-soft)',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              <Download size={16} /> <span>Download Report</span>
             </button>
           </div>
         </div>
@@ -253,7 +310,17 @@ const Employees = () => {
         title="Employee Profile Details"
       >
         <RecordDetails data={selectedRecord} type="employee" />
-        <div className="modal-footer" style={{ padding: '15px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', background: 'var(--bg-main)' }}>
+        <div className="modal-footer" style={{ padding: '15px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: '10px', background: 'var(--bg-main)' }}>
+            {selectedRecord && (
+              <button
+                type="button"
+                className="add-btn"
+                onClick={() => handleDownloadEmployeePDF(selectedRecord)}
+                style={{ height: '38px', padding: '0 16px', fontSize: '0.84rem' }}
+              >
+                <Download size={15} /> <span>Download Report</span>
+              </button>
+            )}
             <button className="secondary-btn" onClick={() => setViewModalOpen(false)}>Close</button>
         </div>
       </Modal>
